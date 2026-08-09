@@ -1,0 +1,71 @@
+# Data Science Agent
+
+A CLI agent that autonomously runs exploratory data analysis (EDA) over a CSV file and produces a narrative Markdown report with embedded charts.
+
+## Overview
+
+Point the agent at a CSV (or several joinable CSVs) and it runs a reasoning loop, schema inference, missing-value analysis, distribution analysis, outlier detection, correlation analysis, and feature-engineering suggestions, deciding what to check next based on what it already learned, rather than executing a fixed script.
+
+The agent never generates or executes arbitrary code.
+It calls a fixed set of predefined Python tools, and every tool is restricted to returning column-level aggregates: schema, summary statistics, counts, never raw rows.
+This keeps sensitive data out of the LLM's context and closes off a prompt-injection surface where attacker-controlled cell values could otherwise reach the model.
+
+When the agent hits a genuinely ambiguous decision (an unclear column type, a high missing-value rate, a suspiciously small dataset, a low-confidence join key), it pauses and asks in an interactive session, or proceeds with a documented default and records the assumption in the report when running unattended (e.g. in a pipeline).
+
+## Why it exists
+
+This project started as a concept doc (`ds_agent_concept.md`) exploring what an agentic, reasoning-driven EDA tool could look like, distinct from a fixed analysis pipeline.
+It was scoped into a V1 PRD (`docs/prd/v1-eda-and-report.md`) covering EDA and reporting, with a V2 PRD (`docs/prd/v2-supervised-ml.md`) drafted for a future supervised-ML layer.
+Architecture decisions are recorded as ADRs in `docs/adr/`, and each shipped feature traces back to a numbered issue under `docs/issues/`.
+
+## How to run
+
+Requires Python 3.11+.
+
+```bash
+pip install -e .
+```
+
+Set an API key in a `.env` file at the repo root (the agent auto-selects the provider):
+
+```
+ANTHROPIC_API_KEY=sk-...
+# or
+GROQ_API_KEY=...
+```
+
+Run an analysis:
+
+```bash
+ds-agent analyze path/to/data.csv
+```
+
+This writes `report.md`, a `charts/` directory of PNGs, and a `trace.jsonl` reasoning log to a timestamped output directory next to the CSV.
+
+Useful flags:
+
+```bash
+ds-agent analyze data.csv --output-dir ./out --provider anthropic
+ds-agent analyze data.csv --schema-file schema.json
+ds-agent analyze data.csv --extra-csv other.csv    # multi-CSV join with inferred join keys
+ds-agent analyze data.csv --missing-threshold 0.3  # override uncertainty threshold for this run
+```
+
+### Running tests
+
+```bash
+pip install -e ".[dev]"
+pytest
+```
+
+Integration tests use a fake LLM client (`src/ds_agent/llm/fake.py`) so they run deterministically with no API calls; tool-level tests run directly against fixture CSVs in `tests/fixtures/`.
+
+## What this demonstrates technically
+
+- A LangGraph state machine implementing a Reason to Act to Observe agent loop with conditional routing and loop-back edges (re-entering EDA after a checkpoint resolves an ambiguity).
+- An injectable LLM client boundary (`llm/base.py` Protocol) with real (Anthropic, Groq) and fake implementations, used as the primary test seam for deterministic integration tests.
+- A tool-calling architecture where the LLM only selects from and invokes predefined functions, never generates or executes code, with tool outputs held to a strict aggregate-only contract enforced by convention and documented in an ADR.
+- A generic, reusable uncertainty-handling mechanism (trigger to human checkpoint or flagged default) applied consistently across five different trigger types (ambiguous column type, high missing rate, tiny dataset, conflicting schema hints, ambiguous join key) instead of bespoke per-feature logic.
+- Chart generation with matplotlib (histograms, boxplots with outlier overlays, correlation heatmaps) referenced via relative paths from a self-contained, portable report directory.
+- A test suite (~3,000 lines) covering tool-level unit tests against hand-verified fixtures and full pipeline integration tests, all run against fixture CSVs with no external API dependency.
+- Spec-driven development practice: concept doc to PRD to ADRs to per-issue tickets to implementation, with each commit corresponding to one tracked issue.
