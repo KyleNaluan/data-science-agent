@@ -32,8 +32,12 @@ _UNSAFE_FILENAME_CHARS = re.compile(r"[^\w\-]")
 SECTION_EXECUTIVE_SUMMARY = "executive_summary"
 SECTION_SCORECARD = "data_quality_scorecard"
 SECTION_DISTRIBUTIONS = "distributions"
+SECTION_CATEGORICAL_PROFILE = "categorical_profile"
+SECTION_TEMPORAL_PROFILE = "temporal_profile"
 SECTION_CORRELATIONS = "correlations"
+SECTION_GROUP_COMPARISONS = "group_comparisons"
 SECTION_FEATURE_ENGINEERING = "feature_engineering"
+SECTION_MODEL_READINESS = "model_readiness"
 
 # Finding.severity vocabulary.
 SEVERITY_INFO = "info"
@@ -46,6 +50,20 @@ GROUP_FLAGGED_COLUMNS = "flagged_columns"
 GROUP_FLAGGED_ASSUMPTIONS = "flagged_assumptions"
 GROUP_NOTABLE_CORRELATIONS = "notable_correlations"
 FEATURE_PRIORITIES = ("high", "medium", "low")
+
+# Model Readiness FindingGroup keys (issue #32).
+GROUP_TARGET_CANDIDATES = "target_candidates"
+GROUP_LEAKAGE_SUSPECTS = "leakage_suspects"
+GROUP_MULTICOLLINEARITY = "multicollinearity"
+GROUP_CARDINALITY_RISK = "cardinality_risk"
+GROUP_CLASS_BALANCE = "class_balance"
+MODEL_READINESS_GROUPS = (
+    GROUP_TARGET_CANDIDATES,
+    GROUP_LEAKAGE_SUSPECTS,
+    GROUP_MULTICOLLINEARITY,
+    GROUP_CARDINALITY_RISK,
+    GROUP_CLASS_BALANCE,
+)
 
 
 def chart_filename(column: str, suffix: str = "") -> str:
@@ -181,9 +199,10 @@ class SectionBody:
 class ReportModel:
     """A whole report: dataset identity plus its fixed sections.
 
-    The five sections are always present even when empty — that invariant is
-    the product's, not the renderer's, so it is enforced here in the builder's
-    output rather than in any one view.
+    The sections (see CLAUDE.md for the current canonical list) are always
+    present even when empty — that invariant is the product's, not the
+    renderer's, so it is enforced here in the builder's output rather than in
+    any one view.
     """
 
     source_path: str = "unknown"

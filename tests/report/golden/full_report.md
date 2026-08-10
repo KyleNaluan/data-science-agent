@@ -71,6 +71,20 @@ The dataset is small but usable; two columns carry heavy skew.
 ![b outliers](charts/b_outliers.png)
 
 
+## Categorical Profile
+
+### category
+
+**category** (n=20) has 20 level(s); **cat_01** dominates at 5.0% (imbalance ratio 1.0x); 0 rare level(s) (<1% share); distribution is well-balanced (entropy=1.00).
+- Unique levels: 20 | Imbalance ratio: 1.00x | Rare levels: 0 | Entropy: 1.00
+
+**Value counts:** cat_01 (1), cat_02 (1), cat_03 (1), cat_04 (1), cat_05 (1), cat_06 (1), cat_07 (1), cat_08 (1), cat_09 (1), cat_10 (1), cat_11 (1), cat_12 (1), cat_13 (1), cat_14 (1), cat_15 (1), cat_16 (1), cat_17 (1), cat_18 (1), cat_19 (1), cat_20 (1)
+
+
+## Temporal Profile
+
+_Not yet analyzed in this run._
+
 ## Correlations
 
 ### Notable Relationships
@@ -89,6 +103,10 @@ The dataset is small but usable; two columns carry heavy skew.
 | **a** |0.709|1.000|1.000|
 | **b** |0.709|1.000|1.000|
 
+## Group Comparisons
+
+_Not yet analyzed in this run._
+
 ## Feature Engineering Recommendations
 
 ### High Priority
@@ -102,3 +120,7 @@ The dataset is small but usable; two columns carry heavy skew.
 - **Interaction Term** — **price** × **b**: 'price' and 'b' are strongly positively correlated (r=0.709); consider an interaction term or investigate multicollinearity before including both in a model
 - **Interaction Term** — **a** × **b**: 'a' and 'b' are strongly positively correlated (r=1.000); consider an interaction term or investigate multicollinearity before including both in a model
 
+
+## Model Readiness
+
+_Not yet analyzed in this run._

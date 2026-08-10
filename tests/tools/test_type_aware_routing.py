@@ -12,6 +12,7 @@ import pandas as pd
 import pytest
 
 from ds_agent.tools.base import select_categorical_columns, select_numeric_columns
+from ds_agent.tools.categorical_profile import CategoricalProfileTool
 from ds_agent.tools.correlation import CorrelationTool
 from ds_agent.tools.distribution import DistributionTool
 from ds_agent.tools.feature_suggestion import FeatureSuggestionTool
@@ -150,6 +151,10 @@ class TestToolsHonourTypes:
         result = DistributionTool().run(flag_and_id_df, column_types=types)
         assert {c["column"] for c in result["columns"]} == {"order_value", "quantity"}
         assert all(c["sample_count"] > 0 for c in result["columns"])
+
+    def test_categorical_profile_skips_ids_flags_and_measurements(self, flag_and_id_df, types):
+        result = CategoricalProfileTool().run(flag_and_id_df, column_types=types)
+        assert {c["column"] for c in result["columns"]} == {"region"}
 
 
 class TestBackwardCompatibility:

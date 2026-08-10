@@ -14,6 +14,7 @@ import typer
 from .agent.graph import build_graph
 from .config import load_thresholds
 from .llm.base import LLMClient
+from .tools.categorical_profile import CategoricalProfileTool
 from .tools.correlation import CorrelationTool
 from .tools.distribution import DistributionTool
 from .tools.feature_suggestion import FeatureSuggestionTool
@@ -30,6 +31,7 @@ _DEFAULT_TOOLS = [
     DistributionTool(),
     OutlierTool(),
     CorrelationTool(),
+    CategoricalProfileTool(),
     FeatureSuggestionTool(),
 ]
 

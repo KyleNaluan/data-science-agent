@@ -44,10 +44,28 @@ _Not yet analyzed in this run._
 ![revenue outliers](charts/revenue_outliers.png)
 
 
+## Categorical Profile
+
+### region
+
+**region** (n=500) has 4 level(s); **South** dominates at 28.8% (imbalance ratio 1.4x); 0 rare level(s) (<1% share); distribution is well-balanced (entropy=1.00).
+- Unique levels: 4 | Imbalance ratio: 1.37x | Rare levels: 0 | Entropy: 1.00
+
+**Value counts:** South (144), North (126), East (125), West (105)
+
+
+## Temporal Profile
+
+_Not yet analyzed in this run._
+
 ## Correlations
 
 _Not enough numeric columns for correlation analysis._
 
+
+## Group Comparisons
+
+_Not yet analyzed in this run._
 
 ## Feature Engineering Recommendations
 
@@ -55,3 +73,7 @@ _Not enough numeric columns for correlation analysis._
 
 - **Encoding** — **region**: 'region' is a low-cardinality categorical (4 unique values); one-hot encoding is appropriate
 
+
+## Model Readiness
+
+_Not yet analyzed in this run._

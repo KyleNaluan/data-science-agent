@@ -16,14 +16,24 @@ from __future__ import annotations
 
 from .model import (
     FEATURE_PRIORITIES,
+    GROUP_CARDINALITY_RISK,
+    GROUP_CLASS_BALANCE,
     GROUP_FLAGGED_ASSUMPTIONS,
     GROUP_FLAGGED_COLUMNS,
+    GROUP_LEAKAGE_SUSPECTS,
+    GROUP_MULTICOLLINEARITY,
     GROUP_NOTABLE_CORRELATIONS,
+    GROUP_TARGET_CANDIDATES,
+    SECTION_CATEGORICAL_PROFILE,
     SECTION_CORRELATIONS,
     SECTION_DISTRIBUTIONS,
     SECTION_EXECUTIVE_SUMMARY,
     SECTION_FEATURE_ENGINEERING,
+    SECTION_GROUP_COMPARISONS,
+    SECTION_MODEL_READINESS,
     SECTION_SCORECARD,
+    SECTION_TEMPORAL_PROFILE,
+    SEVERITY_CRITICAL,
     SEVERITY_INFO,
     SEVERITY_WARNING,
     ChartRef,
@@ -40,6 +50,10 @@ NO_COLUMNS_TEXT = "_No columns found._\n"
 NO_NUMERIC_COLUMNS_TEXT = "_No numeric columns found for distribution analysis._\n"
 NOT_ENOUGH_COLUMNS_TEXT = "_Not enough numeric columns for correlation analysis._\n"
 NO_SUGGESTIONS_TEXT = "_No feature engineering suggestions generated for this dataset._\n"
+NO_CATEGORICAL_COLUMNS_TEXT = "_No categorical columns found for profiling._\n"
+NO_DATETIME_COLUMNS_TEXT = "_No datetime columns found for temporal analysis._\n"
+NO_GROUP_COMPARISONS_TEXT = "_No valid numeric/categorical pairs found for group comparison._\n"
+NO_READINESS_SIGNAL_TEXT = "_No model-readiness signals to report for this dataset._\n"
 
 
 def build_report_model(
@@ -72,8 +86,12 @@ def build_report_model(
                 tool_results.get("distribution_analysis"),
                 tool_results.get("outlier_detection"),
             ),
+            _categorical_profile_section(tool_results.get("categorical_profile")),
+            _temporal_profile_section(tool_results.get("temporal_profile")),
             _correlations_section(tool_results.get("correlation_analysis")),
+            _group_comparisons_section(tool_results.get("group_comparison")),
             _feature_engineering_section(tool_results.get("feature_suggestion")),
+            _model_readiness_section(tool_results.get("model_readiness")),
         ),
     )
 
@@ -185,6 +203,40 @@ def _distributions_section(
     )
 
 
+def _categorical_profile_section(cat_data: dict | None) -> SectionBody:
+    if not cat_data:
+        # Tool never ran — the generic PLACEHOLDER, not the "ran and found
+        # nothing" text below (same distinction every other section makes).
+        return SectionBody(kind=SECTION_CATEGORICAL_PROFILE, title="Categorical Profile")
+
+    columns = tuple(
+        ColumnProfile(
+            name=col["column"],
+            unique_count=col.get("unique_count"),
+            missing_count=col.get("missing_count"),
+            missing_rate=col.get("missing_rate"),
+            top_value_counts=col.get("value_counts") or {},
+            findings=(
+                Finding(
+                    text=col["narrative"],
+                    detail=_categorical_detail_line(col),
+                    severity=SEVERITY_WARNING if col.get("rare_level_count") else SEVERITY_INFO,
+                    columns=(col["column"],),
+                    source="categorical_profile",
+                ),
+            ),
+        )
+        for col in cat_data.get("columns", [])
+    )
+
+    return SectionBody(
+        kind=SECTION_CATEGORICAL_PROFILE,
+        title="Categorical Profile",
+        empty_text=NO_CATEGORICAL_COLUMNS_TEXT,
+        columns=columns,
+    )
+
+
 def _correlations_section(corr_data: dict | None) -> SectionBody:
     if not corr_data:
         return SectionBody(kind=SECTION_CORRELATIONS, title="Correlations")
@@ -242,6 +294,112 @@ def _feature_engineering_section(feat_data: dict | None) -> SectionBody:
     )
 
 
+def _temporal_profile_section(temporal_data: dict | None) -> SectionBody:
+    if not temporal_data:
+        return SectionBody(kind=SECTION_TEMPORAL_PROFILE, title="Temporal Profile")
+
+    columns = tuple(
+        ColumnProfile(
+            name=col["column"],
+            findings=(
+                Finding(
+                    text=col["narrative"],
+                    detail=_temporal_detail_line(col),
+                    severity=SEVERITY_WARNING if col.get("gap_count") else SEVERITY_INFO,
+                    columns=(col["column"],),
+                    source="temporal_profile",
+                ),
+            ),
+        )
+        for col in temporal_data.get("columns", [])
+    )
+
+    return SectionBody(
+        kind=SECTION_TEMPORAL_PROFILE,
+        title="Temporal Profile",
+        empty_text=NO_DATETIME_COLUMNS_TEXT,
+        columns=columns,
+    )
+
+
+def _group_comparisons_section(group_data: dict | None) -> SectionBody:
+    if group_data is None:
+        return SectionBody(kind=SECTION_GROUP_COMPARISONS, title="Group Comparisons")
+
+    if not group_data.get("comparisons"):
+        return SectionBody(
+            kind=SECTION_GROUP_COMPARISONS,
+            title="Group Comparisons",
+            empty_text=NO_GROUP_COMPARISONS_TEXT,
+        )
+
+    columns = tuple(
+        ColumnProfile(
+            name=f"{comp['numeric']} by {comp['group_by']}",
+            findings=(
+                Finding(
+                    text=comp["narrative"],
+                    detail=_group_comparison_detail_line(comp),
+                    severity=SEVERITY_INFO,
+                    columns=(comp["numeric"], comp["group_by"]),
+                    source="group_comparison",
+                    chart=ChartRef(
+                        path=chart_path(f"{comp['numeric']}_by_{comp['group_by']}"),
+                        alt=f"{comp['numeric']} by {comp['group_by']}",
+                    ),
+                ),
+            ),
+        )
+        for comp in group_data.get("comparisons", [])
+    )
+
+    return SectionBody(
+        kind=SECTION_GROUP_COMPARISONS,
+        title="Group Comparisons",
+        empty_text=NO_GROUP_COMPARISONS_TEXT,
+        columns=columns,
+    )
+
+
+def _model_readiness_section(readiness_data: dict | None) -> SectionBody:
+    if readiness_data is None:
+        return SectionBody(kind=SECTION_MODEL_READINESS, title="Model Readiness")
+
+    group_specs = (
+        (GROUP_TARGET_CANDIDATES, "target_candidates", SEVERITY_INFO),
+        (GROUP_LEAKAGE_SUSPECTS, "leakage_suspects", SEVERITY_CRITICAL),
+        (GROUP_MULTICOLLINEARITY, "multicollinearity_clusters", SEVERITY_WARNING),
+        (GROUP_CARDINALITY_RISK, "cardinality_risks", SEVERITY_WARNING),
+        (GROUP_CLASS_BALANCE, "class_balance_flags", SEVERITY_WARNING),
+    )
+    groups = tuple(
+        FindingGroup(
+            key=key,
+            findings=tuple(
+                Finding(
+                    text=item["text"],
+                    detail=item.get("detail", ""),
+                    severity=severity,
+                    columns=tuple(item.get("columns", [])),
+                    source="model_readiness",
+                )
+                for item in readiness_data.get(data_key, [])
+            ),
+        )
+        for key, data_key, severity in group_specs
+    )
+
+    lead = readiness_data.get("summary", "")
+
+    return SectionBody(
+        kind=SECTION_MODEL_READINESS,
+        title="Model Readiness",
+        lead=lead,
+        empty_text=NO_READINESS_SIGNAL_TEXT,
+        groups=tuple(g for g in groups if g.findings),
+    )
+
+
 # ---------------------------------------------------------------------------
 # Pieces
 # ---------------------------------------------------------------------------
@@ -258,6 +416,30 @@ def _column_profile(schema_col: dict, missing_col: dict | None) -> ColumnProfile
         missing_rate=(missing_col or {}).get("missing_rate"),
         imputation_recommendation=(missing_col or {}).get("imputation_recommendation", ""),
         top_value_counts=schema_col.get("top_value_counts") or {},
+    )
+
+
+def _categorical_detail_line(col: dict) -> str:
+    ratio = col.get("imbalance_ratio")
+    ratio_text = f"{ratio:.2f}x" if ratio is not None else "n/a"
+    return (
+        f"- Unique levels: {col['unique_count']} | Imbalance ratio: {ratio_text} | "
+        f"Rare levels: {col['rare_level_count']} | Entropy: {col['normalized_entropy']:.2f}"
+    )
+
+
+def _temporal_detail_line(col: dict) -> str:
+    return (
+        f"- Range: {col['min_date']} to {col['max_date']} ({col['span_days']} days) | "
+        f"Granularity: {col['granularity']} | Gaps: {col['gap_count']} | "
+        f"Trend: {col['trend_direction']}"
+    )
+
+
+def _group_comparison_detail_line(comp: dict) -> str:
+    return (
+        f"- {comp['effect_size_label']}={comp['effect_size']:.3f} "
+        f"({comp['effect_magnitude']} effect) | Groups: {comp['group_count']}"
     )
 
 

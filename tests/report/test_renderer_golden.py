@@ -20,6 +20,7 @@ import pytest
 
 from ds_agent.report.builder import build_report_model
 from ds_agent.report.renderer import render_report
+from ds_agent.tools.categorical_profile import CategoricalProfileTool
 from ds_agent.tools.correlation import CorrelationTool
 from ds_agent.tools.distribution import DistributionTool
 from ds_agent.tools.feature_suggestion import FeatureSuggestionTool
@@ -86,6 +87,7 @@ def _full_tool_results(df: pd.DataFrame) -> dict:
         "distribution_analysis": DistributionTool().run(df, column_types=column_types),
         "outlier_detection": OutlierTool().run(df, column_types=column_types),
         "correlation_analysis": CorrelationTool().run(df, column_types=column_types),
+        "categorical_profile": CategoricalProfileTool().run(df, column_types=column_types),
         "feature_suggestion": FeatureSuggestionTool().run(df, column_types=column_types),
     }
 

@@ -13,11 +13,15 @@ import pytest
 from ds_agent.report.builder import build_report_model
 from ds_agent.report.model import (
     PLACEHOLDER,
+    SECTION_CATEGORICAL_PROFILE,
     SECTION_CORRELATIONS,
     SECTION_DISTRIBUTIONS,
     SECTION_EXECUTIVE_SUMMARY,
     SECTION_FEATURE_ENGINEERING,
+    SECTION_GROUP_COMPARISONS,
+    SECTION_MODEL_READINESS,
     SECTION_SCORECARD,
+    SECTION_TEMPORAL_PROFILE,
     SEVERITY_WARNING,
     GROUP_FLAGGED_ASSUMPTIONS,
     GROUP_FLAGGED_COLUMNS,
@@ -27,12 +31,19 @@ from ds_agent.report.model import (
     chart_path,
 )
 
+# Canonical section order (CLAUDE.md). Phase 2 (issues #29-#32) added
+# Categorical Profile, Temporal Profile, Group Comparisons, and Model
+# Readiness alongside the original five.
 ALL_SECTIONS = [
     SECTION_EXECUTIVE_SUMMARY,
     SECTION_SCORECARD,
     SECTION_DISTRIBUTIONS,
+    SECTION_CATEGORICAL_PROFILE,
+    SECTION_TEMPORAL_PROFILE,
     SECTION_CORRELATIONS,
+    SECTION_GROUP_COMPARISONS,
     SECTION_FEATURE_ENGINEERING,
+    SECTION_MODEL_READINESS,
 ]
 
 SCHEMA = {
@@ -136,11 +147,11 @@ FEATURES = {
 
 
 class TestSectionInvariant:
-    def test_all_five_sections_present_when_nothing_ran(self):
+    def test_all_sections_present_when_nothing_ran(self):
         model = build_report_model(tool_results={})
         assert [s.kind for s in model.sections] == ALL_SECTIONS
 
-    def test_all_five_sections_present_on_a_full_run(self):
+    def test_all_sections_present_on_a_full_run(self):
         model = build_report_model(
             tool_results={
                 "schema_inference": SCHEMA,
