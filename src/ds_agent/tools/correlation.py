@@ -7,20 +7,41 @@ import pandas as pd
 from .base import Tool, select_numeric_columns
 
 
-def _describe_correlation(col_a: str, col_b: str, r: float) -> str:
+# Minimum |r| for a pair to be surfaced as notable. Shared by run() and the
+# narrative so the wording and the inclusion rule cannot drift apart.
+DEFAULT_MIN_ABS_CORRELATION = 0.3
+
+
+def _describe_correlation(
+    col_a: str,
+    col_b: str,
+    r: float,
+    min_abs_correlation: float = DEFAULT_MIN_ABS_CORRELATION,
+) -> str:
+    """Describe a pair's strength, anchored on the notability cutoff.
+
+    The lowest band is the cutoff itself rather than a fixed 0.5, because
+    every pair described here cleared that cutoff to be listed under "Notable
+    Relationships". Calling one of them "weakly correlated" made the section
+    contradict its own heading. "weak" stays reachable for a direct call
+    below the cutoff.
+    """
     abs_r = abs(r)
     direction = "positively" if r > 0 else "negatively"
 
+    # Adverbs, not adjectives + "ly" — "notable" would give "notablely".
     if abs_r >= 0.9:
-        strength = "very strong"
+        strength = "very strongly"
     elif abs_r >= 0.7:
-        strength = "strong"
+        strength = "strongly"
     elif abs_r >= 0.5:
-        strength = "moderate"
+        strength = "moderately"
+    elif abs_r >= min_abs_correlation:
+        strength = "notably"
     else:
-        strength = "weak"
+        strength = "weakly"
 
-    return f"**{col_a}** and **{col_b}** are {strength}ly {direction} correlated (r={r:.3f})."
+    return f"**{col_a}** and **{col_b}** are {strength} {direction} correlated (r={r:.3f})."
 
 
 class CorrelationTool(Tool):
@@ -56,7 +77,7 @@ class CorrelationTool(Tool):
     def run(
         self,
         df: pd.DataFrame,
-        min_abs_correlation: float = 0.3,
+        min_abs_correlation: float = DEFAULT_MIN_ABS_CORRELATION,
         top_n: int = 10,
         column_types: dict[str, str] | None = None,
         **kwargs,
@@ -94,7 +115,9 @@ class CorrelationTool(Tool):
         top_pairs = pairs[:top_n]
 
         narrative_pairs = [
-            _describe_correlation(p["col_a"], p["col_b"], p["correlation"])
+            _describe_correlation(
+                p["col_a"], p["col_b"], p["correlation"], min_abs_correlation
+            )
             for p in top_pairs
         ]
 
