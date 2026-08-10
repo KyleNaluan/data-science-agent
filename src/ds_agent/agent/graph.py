@@ -318,10 +318,13 @@ def build_graph(
 
             tool = tool_map.get(tool_name)
             if tool is None:
-                output = {"error": f"Unknown tool: {tool_name}"}
+                output = llm_output = {"error": f"Unknown tool: {tool_name}"}
             else:
                 output = tool.run(state["df"], **tool_args)
+                llm_output = tool.to_llm_dict(output)
 
+            # Full output stays in state for chart generation and rendering;
+            # only the projection reaches the model and the trace log.
             new_tool_results[tool_name] = output
 
             new_trace_entries.append({
@@ -329,7 +332,10 @@ def build_graph(
                 "reasoning": reasoning,
                 "tool_name": tool_name,
                 "tool_args": tool_args,
-                "tool_output": output,
+                # What the model actually saw — the projection, not the render
+                # payload. The full output is reproducible by re-running the
+                # tool, and this keeps row-index lists out of the trace file.
+                "tool_output": llm_output,
             })
 
             tool_result_messages.append({
@@ -338,7 +344,7 @@ def build_graph(
                     {
                         "type": "tool_result",
                         "tool_use_id": tool_id,
-                        "content": json.dumps(output, default=str),
+                        "content": json.dumps(llm_output, default=str),
                     }
                 ],
             })

@@ -132,3 +132,29 @@ class OutlierTool(Tool):
             })
 
         return {"columns": results}
+
+    def to_llm_dict(self, output: dict) -> dict:
+        """Drop the row-index lists.
+
+        The indices exist so the deliver node can highlight flagged points on
+        the boxplot. They are the single largest term in this tool's payload
+        (2,239 integers on a 5,000-row fixture), the model reasons from the
+        counts and bounds instead, and keeping raw row pointers out of the
+        model's context and the trace log matches ADR-0002's stated intent.
+        """
+        return {
+            "columns": [
+                {
+                    **col,
+                    "iqr_method": {
+                        k: v for k, v in col["iqr_method"].items()
+                        if k != "outlier_indices"
+                    },
+                    "zscore_method": {
+                        k: v for k, v in col["zscore_method"].items()
+                        if k != "outlier_indices"
+                    },
+                }
+                for col in output.get("columns", [])
+            ]
+        }

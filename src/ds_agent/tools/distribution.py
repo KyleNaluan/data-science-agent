@@ -75,10 +75,27 @@ class DistributionTool(Tool):
             kurt = float(series.kurtosis())  # excess kurtosis (Fisher definition)
             narrative = _describe_distribution(col_name, skew, kurt, len(series))
 
+            modal_index = int(np.argmax(counts)) if len(counts) else 0
+
             results.append({
                 "column": col_name,
                 "bin_counts": counts.tolist(),
                 "bin_edges": [round(e, 6) for e in edges.tolist()],
+                # Five-number summary and modal bin carry the shape information
+                # the bin arrays were conveying, at a fraction of the tokens —
+                # they are what the LLM projection keeps (see to_llm_dict).
+                "five_number_summary": {
+                    "min": round(float(series.min()), 6),
+                    "q1": round(float(series.quantile(0.25)), 6),
+                    "median": round(float(series.quantile(0.5)), 6),
+                    "q3": round(float(series.quantile(0.75)), 6),
+                    "max": round(float(series.max()), 6),
+                },
+                "modal_bin": {
+                    "lower": round(float(edges[modal_index]), 6),
+                    "upper": round(float(edges[modal_index + 1]), 6),
+                    "count": int(counts[modal_index]) if len(counts) else 0,
+                },
                 "skew": round(skew, 4),
                 "kurtosis": round(kurt, 4),
                 "sample_count": len(series),
@@ -86,3 +103,14 @@ class DistributionTool(Tool):
             })
 
         return {"columns": results}
+
+    # Bin arrays exist only so the deliver node can draw the histogram.
+    _RENDER_ONLY_KEYS = ("bin_counts", "bin_edges")
+
+    def to_llm_dict(self, output: dict) -> dict:
+        return {
+            "columns": [
+                {k: v for k, v in col.items() if k not in self._RENDER_ONLY_KEYS}
+                for col in output.get("columns", [])
+            ]
+        }

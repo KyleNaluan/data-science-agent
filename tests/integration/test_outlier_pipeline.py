@@ -146,3 +146,25 @@ class TestAggregateOnlyOutlier:
         for col in output.get("columns", []):
             assert "row_values" not in col
             assert "raw_data" not in col
+
+    def test_trace_carries_no_row_indices(self, tmp_path):
+        """The trace records the LLM projection, which drops row pointers (issue #16)."""
+        run_agent(
+            csv_path=OUTLIER_CSV,
+            output_dir=str(tmp_path),
+            llm_client=_make_llm(),
+            interactive=False,
+        )
+        trace = (tmp_path / "trace.jsonl").read_text(encoding="utf-8")
+        assert "outlier_indices" not in trace
+
+    def test_charts_still_highlight_outliers(self, tmp_path):
+        """Dropping indices from the projection must not disarm the boxplot overlay."""
+        run_agent(
+            csv_path=OUTLIER_CSV,
+            output_dir=str(tmp_path),
+            llm_client=_make_llm(),
+            interactive=False,
+        )
+        charts = list((tmp_path / "charts").glob("*_outliers.png"))
+        assert charts, "outlier charts should still be generated from the full output"

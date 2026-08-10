@@ -103,3 +103,13 @@ class CorrelationTool(Tool):
             "ranked_pairs": top_pairs,
             "narrative_pairs": narrative_pairs,
         }
+
+    def to_llm_dict(self, output: dict) -> dict:
+        """Drop the full NxN matrix.
+
+        The matrix exists so the deliver node can draw the heatmap and the
+        renderer can print the full table. It grows quadratically — 15,841
+        tokens on a 40-column fixture — while `ranked_pairs` already carries
+        the pairs above the notability cutoff, which is what the model uses.
+        """
+        return {k: v for k, v in output.items() if k != "matrix"}
