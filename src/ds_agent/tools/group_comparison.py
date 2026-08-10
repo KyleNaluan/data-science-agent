@@ -98,7 +98,11 @@ def _compare_pair(numeric_col: str, group_col: str, sub: pd.DataFrame) -> dict |
 
     group_count = len(kept_levels)
     if group_count == 2:
-        effect_size = cliffs_delta(groups_values[0], groups_values[1])
+        if groups_stats[0]["mean"] >= groups_stats[1]["mean"]:
+            higher_values, lower_values = groups_values[0], groups_values[1]
+        else:
+            higher_values, lower_values = groups_values[1], groups_values[0]
+        effect_size = cliffs_delta(higher_values, lower_values)
         effect_size_type = "cliffs_delta"
         effect_size_label = "Cliff's δ"
         magnitude = cliffs_delta_magnitude(effect_size)

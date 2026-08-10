@@ -412,7 +412,7 @@ requires-dist = [
     { name = "anthropic", specifier = ">=0.40" },
     { name = "groq", specifier = ">=0.9" },
     { name = "langgraph", specifier = ">=0.2" },
-    { name = "matplotlib", specifier = ">=3.8" },
+    { name = "matplotlib", specifier = ">=3.9" },
     { name = "numpy", specifier = ">=1.26" },
     { name = "pandas", specifier = ">=2.0" },
     { name = "pytest", marker = "extra == 'dev'", specifier = ">=8.0" },
