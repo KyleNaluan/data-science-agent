@@ -37,7 +37,7 @@ GROQ_API_KEY=...
 Run an analysis:
 
 ```bash
-ds-agent analyze path/to/data.csv
+ds-agent path/to/data.csv
 ```
 
 This writes `report.md`, a `charts/` directory of PNGs, and a `trace.jsonl` reasoning log to a timestamped output directory next to the CSV.
@@ -45,12 +45,12 @@ This writes `report.md`, a `charts/` directory of PNGs, and a `trace.jsonl` reas
 Useful flags:
 
 ```bash
-ds-agent analyze data.csv --output-dir ./out --provider anthropic
-ds-agent analyze data.csv --schema-file schema.json
-ds-agent analyze data.csv --extra-csv other.csv    # multi-CSV join with inferred join keys
-ds-agent analyze data.csv --missing-threshold 0.3  # override uncertainty threshold for this run
-ds-agent analyze data.csv --investigation-budget 3 # cap Phase B's follow-up tool calls (default 5)
-ds-agent analyze data.csv --provider groq --narrator-provider anthropic  # cheap investigator, better narrator
+ds-agent data.csv --output-dir ./out --provider anthropic
+ds-agent data.csv --schema-file schema.json
+ds-agent data.csv --extra-csv other.csv    # multi-CSV join with inferred join keys
+ds-agent data.csv --missing-threshold 0.3  # override uncertainty threshold for this run
+ds-agent data.csv --investigation-budget 3 # cap Phase B's follow-up tool calls (default 5)
+ds-agent data.csv --provider groq --narrator-provider anthropic  # cheap investigator, better narrator
 ```
 
 ### Running tests
