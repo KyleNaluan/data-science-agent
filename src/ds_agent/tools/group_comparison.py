@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-import math
-
 import pandas as pd
 
 from .base import Tool, select_groupable_columns, select_numeric_columns
@@ -65,10 +63,13 @@ def _describe_group_comparison(
     higher, lower = ranked[0], ranked[-1]
 
     if len(groups_stats) == 2:
-        ratio = higher["mean"] / lower["mean"] if lower["mean"] != 0 else float("inf")
-        ratio_text = f"{ratio:.1f}x" if math.isfinite(ratio) else "n/a"
+        if higher["mean"] > 0 and lower["mean"] > 0:
+            ratio = higher["mean"] / lower["mean"]
+            comparison_text = f"{ratio:.1f}x higher"
+        else:
+            comparison_text = f"higher by {higher['mean'] - lower['mean']:.2f}"
         return (
-            f"**{numeric_col}** is {ratio_text} higher for **{higher['level']}** than "
+            f"**{numeric_col}** is {comparison_text} for **{higher['level']}** than "
             f"**{lower['level']}** ({effect_size_label}={effect_size:.3f}, {magnitude} effect; "
             f"{verdict}; n={higher['n']} vs n={lower['n']})."
         )

@@ -124,6 +124,37 @@ class TestGroupComparisonToolOutput:
         assert "amount" in comp["narrative"]
         assert "enterprise" in comp["narrative"] or "consumer" in comp["narrative"]
 
+    def test_two_group_ratio_phrasing_when_both_means_positive(self):
+        df = _df(
+            amount=[10, 11, 12, 100, 101, 102],
+            segment=["consumer"] * 3 + ["enterprise"] * 3,
+        )
+        comp = GroupComparisonTool().run(df)["comparisons"][0]
+        assert "x higher for" in comp["narrative"]
+        assert "higher by" not in comp["narrative"]
+
+    def test_two_group_signed_diff_when_lower_mean_negative(self):
+        df = _df(
+            score=[5, 6, 7, -2, -3, -4],
+            group=["pos"] * 3 + ["neg"] * 3,
+        )
+        comp = GroupComparisonTool().run(df)["comparisons"][0]
+        assert "x higher" not in comp["narrative"]
+        assert "higher by" in comp["narrative"]
+        assert "-" not in comp["narrative"].split("higher by")[1].split("(")[0]
+
+    def test_two_group_signed_diff_when_both_means_negative(self):
+        df = _df(
+            score=[-2, -3, -1, -10, -11, -9],
+            group=["mild"] * 3 + ["severe"] * 3,
+        )
+        comp = GroupComparisonTool().run(df)["comparisons"][0]
+        assert "x higher" not in comp["narrative"]
+        assert "higher by" in comp["narrative"]
+        # "mild" (higher mean ~-2) named first, positive diff vs "severe" (~-10)
+        assert "**mild**" in comp["narrative"]
+        assert "0.2x" not in comp["narrative"]
+
     def test_narrative_present_for_three_groups(self):
         df = _df(
             amount=[1, 1, 2, 10, 11, 9, 20, 22, 19],
