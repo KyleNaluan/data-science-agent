@@ -855,7 +855,13 @@ def build_graph(
             if tool is None:
                 evidence: dict = {"error": f"Unknown tool: {block['name']}"}
             else:
-                evidence = tool.to_llm_dict(tool.run(df, **args))
+                try:
+                    evidence = tool.to_llm_dict(tool.run(df, **args))
+                except Exception as exc:
+                    # A bad model-chosen argument degrades this investigation
+                    # rather than crashing the run, matching the provider-outage
+                    # path above (ADR-0003).
+                    evidence = {"error": f"{type(exc).__name__}: {exc}"}
 
             calls_used += 1
             pending = {
@@ -865,14 +871,24 @@ def build_graph(
                 "evidence": evidence,
                 "executed": True,
             }
-            messages.append({
-                "role": "user",
-                "content": [{
+            # Every tool_use block in the assistant turn needs a matching
+            # tool_result or the next request carries dangling tool_use ids
+            # (the real Anthropic API rejects that with a 400). Only the first
+            # is executed per the one-tool-per-turn policy; the rest are stubbed.
+            tool_results = [{
+                "type": "tool_result",
+                "tool_use_id": block["id"],
+                "content": json.dumps(evidence, default=str),
+            }]
+            tool_results.extend(
+                {
                     "type": "tool_result",
-                    "tool_use_id": block["id"],
-                    "content": json.dumps(evidence, default=str),
-                }],
-            })
+                    "tool_use_id": extra["id"],
+                    "content": "Skipped: one investigation per turn (ADR-0003).",
+                }
+                for extra in tool_use_blocks[1:]
+            )
+            messages.append({"role": "user", "content": tool_results})
 
         if pending is not None:
             # The loop exited (provider outage) before the model could give

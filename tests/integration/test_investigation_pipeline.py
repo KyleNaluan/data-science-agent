@@ -6,6 +6,7 @@ All tests use FakeLLMClient — no real API calls.
 """
 from __future__ import annotations
 
+import copy
 import json
 from pathlib import Path
 
@@ -35,6 +36,51 @@ def _text_and_tool(text: str, tool_id: str, tool_name: str, tool_input: dict | N
 
 def _text_only(text: str) -> dict:
     return {"role": "assistant", "content": [{"type": "text", "text": text}]}
+
+
+def _text_and_two_tools(
+    text: str,
+    first: tuple[str, str, dict],
+    second: tuple[str, str, dict],
+) -> dict:
+    return {
+        "role": "assistant",
+        "content": [
+            {"type": "text", "text": text},
+            {"type": "tool_use", "id": first[0], "name": first[1], "input": first[2]},
+            {"type": "tool_use", "id": second[0], "name": second[1], "input": second[2]},
+        ],
+    }
+
+
+class _RecordingFake(FakeLLMClient):
+    """FakeLLMClient that snapshots the message history it is handed on every
+    call, so a test can assert the history stays a valid Anthropic transcript
+    (no tool_use id left without a matching tool_result)."""
+
+    def __init__(self, responses: list[dict]):
+        super().__init__(responses)
+        self.seen_messages: list[list[dict]] = []
+
+    def complete(self, system, messages, tools):
+        self.seen_messages.append(copy.deepcopy(messages))
+        return super().complete(system, messages, tools)
+
+
+def _assert_no_dangling_tool_use(messages: list[dict]) -> None:
+    tool_use_ids: list[str] = []
+    tool_result_ids: set[str] = set()
+    for message in messages:
+        content = message.get("content")
+        if not isinstance(content, list):
+            continue
+        for block in content:
+            if block.get("type") == "tool_use":
+                tool_use_ids.append(block["id"])
+            elif block.get("type") == "tool_result":
+                tool_result_ids.add(block["tool_use_id"])
+    dangling = [tid for tid in tool_use_ids if tid not in tool_result_ids]
+    assert not dangling, f"tool_use ids with no matching tool_result: {dangling}"
 
 
 class TestOneInvestigationRecorded:
@@ -296,3 +342,78 @@ class TestUnknownToolProposed:
         assert inv["tool_name"] == "not_a_real_tool"
         assert inv["executed"] is True
         assert "error" in inv["evidence"]
+
+
+class TestParallelToolUse:
+    """The model may return several tool_use blocks in one turn (nothing stops
+    it — one-tool-per-turn is only a prompt request). Every block still needs a
+    matching tool_result, or the next request carries dangling tool_use ids and
+    the real provider rejects it with a 400. Only the first is executed."""
+
+    def _llm(self) -> _RecordingFake:
+        return _RecordingFake(responses=[
+            _text_and_two_tools(
+                "age might be skewed and age/salary might correlate.",
+                ("tu_1", "distribution_analysis", {}),
+                ("tu_2", "correlation_analysis", {}),
+            ),
+            _text_only("CONFIRMED: age is right-skewed. Dataset looks clean overall."),
+        ])
+
+    def test_only_first_block_is_executed(self, tmp_path):
+        state = run_agent(
+            csv_path=SIMPLE_CSV, output_dir=str(tmp_path), llm_client=self._llm(), interactive=False,
+        )
+        assert len(state["investigations"]) == 1
+        inv = state["investigations"][0]
+        assert inv["tool_name"] == "distribution_analysis"
+        assert inv["executed"] is True
+        assert inv["verdict_status"] == "confirmed"
+
+    def test_history_has_no_dangling_tool_use(self, tmp_path):
+        llm = self._llm()
+        run_agent(
+            csv_path=SIMPLE_CSV, output_dir=str(tmp_path), llm_client=llm, interactive=False,
+        )
+        # The second call is the one that would 400 against the real API if the
+        # extra parallel block had gone unanswered.
+        assert llm.call_count == 2
+        _assert_no_dangling_tool_use(llm.seen_messages[-1])
+
+    def test_run_completes_and_produces_a_full_report(self, tmp_path):
+        run_agent(
+            csv_path=SIMPLE_CSV, output_dir=str(tmp_path), llm_client=self._llm(), interactive=False,
+        )
+        content = (tmp_path / "report.md").read_text(encoding="utf-8")
+        assert "## Data Quality Scorecard" in content
+
+
+class TestBadToolArgumentDegrades:
+    """ADR-0003's 'a provider exception degrades the run' extends to the tool
+    call itself: a model-chosen argument that raises inside a tool body is
+    recorded as error evidence, not allowed to crash the run."""
+
+    def _llm(self) -> FakeLLMClient:
+        return FakeLLMClient(responses=[
+            _text_and_tool(
+                "salary might have z-score outliers.",
+                "tu_1", "outlier_detection", {"zscore_threshold": "high"},
+            ),
+            _text_only("INCONCLUSIVE: the check could not be run. Dataset otherwise looks fine."),
+        ])
+
+    def test_tool_error_recorded_as_evidence(self, tmp_path):
+        state = run_agent(
+            csv_path=SIMPLE_CSV, output_dir=str(tmp_path), llm_client=self._llm(), interactive=False,
+        )
+        inv = state["investigations"][0]
+        assert inv["tool_name"] == "outlier_detection"
+        assert inv["executed"] is True
+        assert "error" in inv["evidence"]
+
+    def test_run_completes_despite_tool_error(self, tmp_path):
+        run_agent(
+            csv_path=SIMPLE_CSV, output_dir=str(tmp_path), llm_client=self._llm(), interactive=False,
+        )
+        content = (tmp_path / "report.md").read_text(encoding="utf-8")
+        assert "## Data Quality Scorecard" in content
