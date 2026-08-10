@@ -24,6 +24,10 @@ _Not yet analyzed in this run._
 - **customer_id**: high-cardinality integer column — may be a numeric ID rather than a measurement
 - **product_id**: high-cardinality integer column — may be a numeric ID rather than a measurement
 
+### Top Values
+
+- **region**: South (144), North (126), East (125), West (105)
+
 
 ## Distributions
 

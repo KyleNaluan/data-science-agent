@@ -56,6 +56,20 @@ SCHEMA = {
     ],
 }
 
+SCHEMA_WITH_CATEGORICAL = {
+    "row_count": 6,
+    "column_count": 1,
+    "columns": [
+        {
+            "name": "region",
+            "inferred_type": "categorical",
+            "null_rate": 0.0,
+            "unique_count": 3,
+            "top_value_counts": {"North": 3, "South": 2, "East": 1},
+        },
+    ],
+}
+
 MISSING = {
     "columns": [
         {
@@ -205,6 +219,14 @@ class TestColumnProfiles:
     def test_no_flagged_group_when_nothing_is_ambiguous(self):
         clean = {**SCHEMA, "columns": [SCHEMA["columns"][0]]}
         assert self._scorecard(schema_inference=clean).group(GROUP_FLAGGED_COLUMNS) is None
+
+    def test_top_value_counts_carried_onto_the_profile(self):
+        section = self._scorecard(schema_inference=SCHEMA_WITH_CATEGORICAL)
+        assert section.columns[0].top_value_counts == {"North": 3, "South": 2, "East": 1}
+
+    def test_top_value_counts_empty_when_schema_omits_it(self):
+        section = self._scorecard(schema_inference=SCHEMA)
+        assert all(c.top_value_counts == {} for c in section.columns)
 
 
 class TestFlaggedAssumptions:

@@ -83,7 +83,14 @@ def _is_binary_flag(series: pd.Series) -> bool:
     return values == {0, 1}
 
 
-def _looks_like_datetime_strings(series: pd.Series) -> bool:
+def looks_like_datetime_series(series: pd.Series) -> bool:
+    """True if a string/object series' values look like dates.
+
+    Public so ingest-time parsing (`parse_datetime_columns`) and the schema
+    inference `_infer_column` heuristic share one detection rule — a column
+    is never labeled "datetime" in the report without also being parsed into
+    real `datetime64` values when it arrives through CSV ingest (issue #26).
+    """
     sample = series.dropna().head(50).astype(str)
     if len(sample) == 0:
         return False
@@ -95,6 +102,26 @@ def _looks_like_datetime_strings(series: pd.Series) -> bool:
         return True
     except Exception:
         return False
+
+
+def parse_datetime_columns(df: pd.DataFrame) -> pd.DataFrame:
+    """Parse date-like string columns into real `datetime64` values, in place.
+
+    Called at CSV ingest (`agent/graph.py`'s `ingest` node) before any tool
+    sees the DataFrame. Without this, a column like `order_date` was only
+    ever "typed" datetime by `schema_inference`'s string heuristic while the
+    underlying values stayed strings — so a tool called without the
+    `column_types` threading B1 established (a unit test, a future analysis
+    surface) fell back to dtype-based selection and still treated it as
+    categorical/text. Values that fail to parse become `NaT`, which is the
+    same "missing" outcome `isna()`-based null counting already assumes for
+    every other type (ADR-0002: still aggregate-only, no raw rows added).
+    """
+    for col in df.columns:
+        series = df[col]
+        if series.dtype.kind == "O" and looks_like_datetime_series(series):
+            df[col] = pd.to_datetime(series, errors="coerce")
+    return df
 
 
 def _infer_column(
@@ -125,7 +152,7 @@ def _infer_column(
         return "numeric", False, None
 
     if kind == "O":
-        if _looks_like_datetime_strings(series):
+        if looks_like_datetime_series(series):
             return "datetime", False, None
 
         if unique_rate < 0.05 or unique_count <= 20:

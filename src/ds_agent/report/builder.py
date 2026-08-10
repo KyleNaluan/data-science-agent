@@ -257,6 +257,7 @@ def _column_profile(schema_col: dict, missing_col: dict | None) -> ColumnProfile
         missing_count=(missing_col or {}).get("missing_count"),
         missing_rate=(missing_col or {}).get("missing_rate"),
         imputation_recommendation=(missing_col or {}).get("imputation_recommendation", ""),
+        top_value_counts=schema_col.get("top_value_counts") or {},
     )
 
 

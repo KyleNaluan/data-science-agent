@@ -29,6 +29,11 @@ _Not yet analyzed in this run._
 | salary | 2 | 10.0% | Numeric — mean or median imputation recommended |
 | notes | 19 | 95.0% | Critically high missingness (>90%) — consider dropping this column |
 
+### Top Values
+
+- **name**: Alice (1), Bob (1), Carol (1), Dave (1), Eve (1), Frank (1), Grace (1), Hank (1), Iris (1), Jack (1)
+- **notes**: A note (1)
+
 
 ## Distributions
 

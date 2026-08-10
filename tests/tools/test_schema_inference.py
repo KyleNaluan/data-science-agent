@@ -6,7 +6,11 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from ds_agent.tools.schema_inference import SchemaInferenceTool, infer_schema
+from ds_agent.tools.schema_inference import (
+    SchemaInferenceTool,
+    infer_schema,
+    parse_datetime_columns,
+)
 
 FIXTURES_DIR = Path(__file__).parent.parent / "fixtures"
 
@@ -156,3 +160,56 @@ class TestBenchmarkAccuracy:
         assert type_map["product_id"] == "identifier"
         assert type_map["revenue"] == "numeric"
         assert type_map["region"] == "categorical"
+
+
+class TestParseDatetimeColumns:
+    """Issue #26: datetime columns are parsed at ingest, not just labeled by
+    a per-tool string heuristic.
+    """
+
+    def test_iso_date_column_is_converted_to_datetime64(self):
+        df = _df(date=["2024-01-15", "2023-06-30", "2022-12-01", "2021-03-22", "2020-07-04"])
+        parsed = parse_datetime_columns(df)
+        assert parsed["date"].dtype.kind == "M"
+
+    def test_non_date_string_column_is_left_alone(self):
+        df = _df(dept=["Eng", "HR", "Sales", "Eng", "HR", "Sales"] * 20)
+        parsed = parse_datetime_columns(df)
+        assert parsed["dept"].dtype.kind == "O"
+
+    def test_numeric_column_is_untouched(self):
+        df = _df(value=[1, 2, 3, 4, 5])
+        parsed = parse_datetime_columns(df)
+        assert pd.api.types.is_numeric_dtype(parsed["value"])
+
+    def test_unparseable_values_become_missing(self):
+        # The detection heuristic only samples the first 100 rows, so a bad
+        # value placed after that must still surface as NaT once the full
+        # column is parsed with errors="coerce" rather than silently kept as
+        # an unparsed string.
+        values = [f"2024-01-{(i % 28) + 1:02d}" for i in range(150)]
+        values[120] = "not-a-date"
+        df = _df(date=values)
+        parsed = parse_datetime_columns(df)
+        assert parsed["date"].dtype.kind == "M"
+        assert parsed["date"].isna().sum() == 1
+
+    def test_order_date_style_case_types_as_datetime_not_categorical(self):
+        """The spec's reproduced contradiction (report.md section 1.3, Defect
+        3): a high-cardinality datetime column, once parsed at ingest, must
+        be typed 'datetime' by schema_inference -- never 'categorical'.
+        """
+        rng = np.random.default_rng(0)
+        dates = pd.date_range("2023-01-01", periods=400, freq="D").astype(str)
+        df = pd.DataFrame({
+            "order_id": range(5000),
+            "order_date": rng.choice(dates, size=5000),
+            "order_value": rng.normal(100, 20, size=5000),
+        })
+        parsed = parse_datetime_columns(df)
+        assert parsed["order_date"].dtype.kind == "M"
+
+        result = infer_schema(parsed)
+        type_map = {c.name: c.inferred_type for c in result.columns}
+        assert type_map["order_date"] == "datetime"
+        assert type_map["order_date"] != "categorical"

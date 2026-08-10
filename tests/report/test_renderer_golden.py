@@ -155,3 +155,35 @@ class TestGoldenReport:
             metadata={"csv_path": "tests/fixtures/outlier_data.csv"},
         ))
         _assert_matches_golden(rendered, "sparse_report.md", regen_golden)
+
+
+class TestTopValueCountsRendering:
+    """Issue #27: top_value_counts is already computed and discarded; it
+    must reach the rendered scorecard for categorical/boolean columns.
+    """
+
+    def test_categorical_column_gets_a_top_values_line(self):
+        rendered = render_report(build_report_model(
+            tool_results={
+                "schema_inference": {
+                    "row_count": 6,
+                    "column_count": 1,
+                    "columns": [{
+                        "name": "region",
+                        "inferred_type": "categorical",
+                        "null_rate": 0.0,
+                        "unique_count": 3,
+                        "top_value_counts": {"North": 3, "South": 2, "East": 1},
+                    }],
+                },
+            },
+        ))
+        assert "### Top Values" in rendered
+        assert "- **region**: North (3), South (2), East (1)" in rendered
+
+    def test_no_top_values_section_when_nothing_has_value_counts(self):
+        df = pd.read_csv(FIXTURES_DIR / "outlier_data.csv")
+        rendered = render_report(build_report_model(
+            tool_results={"schema_inference": SchemaInferenceTool().run(df)},
+        ))
+        assert "### Top Values" not in rendered

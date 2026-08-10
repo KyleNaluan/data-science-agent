@@ -101,6 +101,14 @@ def _render_data_quality_scorecard(section: SectionBody, model: ReportModel) -> 
                 f"| {col.imputation_recommendation} |"
             )
 
+    with_top_values = [c for c in section.columns if c.top_value_counts]
+    if with_top_values:
+        lines.append("")
+        lines.append("### Top Values\n")
+        for col in with_top_values:
+            pairs = ", ".join(f"{v} ({n})" for v, n in col.top_value_counts.items())
+            lines.append(f"- **{col.name}**: {pairs}")
+
     return "\n".join(lines) + "\n"
 
 
