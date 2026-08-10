@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import json
-import re
 from pathlib import Path
 from typing import Any
 
@@ -10,6 +9,8 @@ from langgraph.graph import END, StateGraph
 
 from ..config import ThresholdConfig, load_thresholds
 from ..llm.base import LLMClient
+from ..report.builder import build_report_model
+from ..report.model import chart_filename
 from ..report.renderer import render_report
 from ..tools.base import Tool
 from ..tools.join_key import JoinKeyInferenceTool
@@ -70,10 +71,6 @@ def _extract_reasoning_text(message: dict) -> str:
     return " ".join(texts).strip()
 
 
-def _safe_filename(col_name: str) -> str:
-    return re.sub(r"[^\w\-]", "_", col_name)
-
-
 # ---------------------------------------------------------------------------
 # Chart generation helpers (called from the deliver node)
 # ---------------------------------------------------------------------------
@@ -105,8 +102,7 @@ def _generate_histograms(dist_columns: list[dict], charts_dir: Path) -> None:
             transform=ax.transAxes, ha="right", va="top", fontsize=8, color="gray",
         )
         fig.tight_layout()
-        safe = _safe_filename(col["column"])
-        fig.savefig(charts_dir / f"{safe}.png", dpi=96)
+        fig.savefig(charts_dir / chart_filename(col["column"]), dpi=96)
         plt.close(fig)
 
 
@@ -146,8 +142,7 @@ def _generate_outlier_plots(
         ax.set_xlabel(col_name)
         ax.set_yticks([])
         fig.tight_layout()
-        safe = _safe_filename(col_name)
-        fig.savefig(charts_dir / f"{safe}_outliers.png", dpi=96)
+        fig.savefig(charts_dir / chart_filename(col_name, "_outliers"), dpi=96)
         plt.close(fig)
 
 
@@ -187,7 +182,7 @@ def _generate_correlation_heatmap(corr_data: dict, charts_dir: Path) -> None:
     plt.colorbar(im, ax=ax, fraction=0.046, pad=0.04)
     ax.set_title("Correlation Heatmap (Pearson r)")
     fig.tight_layout()
-    fig.savefig(charts_dir / "correlation_heatmap.png", dpi=96)
+    fig.savefig(charts_dir / chart_filename("correlation_heatmap"), dpi=96)
     plt.close(fig)
 
 
@@ -289,6 +284,7 @@ def build_graph(
             "messages": [initial_message],
             "tool_results": {},
             "trace_entries": [],
+            "report_model": None,
             "report": "",
             "flagged_assumptions": flagged,
         }
@@ -513,13 +509,16 @@ def build_graph(
     def report_assembly(state: AgentState) -> dict:
         last_message = state["messages"][-1] if state["messages"] else {}
         executive_summary_text = _extract_reasoning_text(last_message) or None
-        report = render_report(
+        # The model is the report; markdown is one view of it. It stays in
+        # state so a caller that wants the report in another form (a web
+        # template, a findings ranking) reads it instead of parsing markdown.
+        model = build_report_model(
             tool_results=state["tool_results"],
             metadata={"csv_path": state["csv_path"]},
             flagged_assumptions=state["flagged_assumptions"],
             executive_summary=executive_summary_text,
         )
-        return {"report": report}
+        return {"report_model": model, "report": render_report(model)}
 
     def deliver(state: AgentState) -> dict:
         out = Path(state["output_dir"])

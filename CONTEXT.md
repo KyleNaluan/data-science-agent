@@ -15,6 +15,10 @@ A condition detected during EDA (e.g. missing-value rate above threshold, ambigu
 An interactive pause where the agent surfaces an uncertainty trigger as a question and waits for the user's answer before proceeding. Only occurs in interactive (TTY) sessions.
 _Avoid_: using "checkpoint" for the non-interactive case — that's a flagged assumption, not a checkpoint.
 
+**Report model**:
+The structured form of a report — sections, column profiles, findings and chart references — that the graph populates and that every presentation of the report is rendered from. Markdown is one view of it; the web layer is another. A statement the report makes exists as a `Finding` in the model first and as text second.
+_Avoid_: treating `report.md` as the report, or reading a report back by parsing markdown
+
 **Flagged assumption**:
 The default decision the agent makes when an uncertainty trigger fires during a non-interactive run. The agent proceeds using this default and records it in the report's data-quality/uncertainty section for later human review, rather than pausing.
 _Avoid_: silent default, auto-resolution

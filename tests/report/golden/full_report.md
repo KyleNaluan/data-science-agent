@@ -1,0 +1,100 @@
+# EDA Report
+
+**Source:** `tests/fixtures/feature_suggestion_data.csv`
+
+
+## Executive Summary
+
+The dataset is small but usable; two columns carry heavy skew.
+
+## Data Quality Scorecard
+
+**Dataset:** 20 rows × 4 columns
+
+| Column | Type | Nullity | Cardinality | Notes |
+|--------|------|---------|-------------|-------|
+| price | numeric | 0.0% | 19 |  |
+| category | categorical | 0.0% | 20 |  |
+| a | numeric | 0.0% | 20 |  |
+| b | numeric | 0.0% | 20 |  |
+
+**Flagged assumptions** (agent proceeded using documented defaults):
+
+- **user_id**: type assumed to be `identifier` (high-cardinality integer)
+- **tiny_dataset**: dataset has only 40 rows; analysis proceeded with defaults
+- **score**: 34.0% missing values — median imputation recommended
+- **signup**: schema file specifies `datetime`, inference suggested `categorical` — used schema file hint
+- **ambiguous_join_key**: proceeded with best join candidate (id↔user_id)
+- **some_future_trigger**: assumed `default_value`
+
+
+## Distributions
+
+### price
+
+**price** (n=20) is strongly right-skewed with heavy tails (leptokurtic).
+- Skew: 2.5669 | Excess kurtosis: 6.6283 | n=20
+
+![price histogram](charts/price.png)
+
+**price** (n=20): Severe outlier presence detected — IQR method: 3 outlier(s), z-score method: 1 outlier(s) (methods disagree on count — both are reported).
+- IQR outliers: 3 | Z-score outliers: 1
+
+![price outliers](charts/price_outliers.png)
+
+### a
+
+**a** (n=20) is approximately symmetric with light tails (platykurtic).
+- Skew: 0.0000 | Excess kurtosis: -1.2000 | n=20
+
+![a histogram](charts/a.png)
+
+**a** (n=20): No outliers detected by either IQR or z-score method.
+- IQR outliers: 0 | Z-score outliers: 0
+
+![a outliers](charts/a_outliers.png)
+
+### b
+
+**b** (n=20) is approximately symmetric with light tails (platykurtic).
+- Skew: 0.0000 | Excess kurtosis: -1.2000 | n=20
+
+![b histogram](charts/b.png)
+
+**b** (n=20): No outliers detected by either IQR or z-score method.
+- IQR outliers: 0 | Z-score outliers: 0
+
+![b outliers](charts/b_outliers.png)
+
+
+## Correlations
+
+### Notable Relationships
+
+- **a** and **b** are very strongly positively correlated (r=1.000).
+- **price** and **a** are strongly positively correlated (r=0.709).
+- **price** and **b** are strongly positively correlated (r=0.709).
+
+![Correlation Heatmap](charts/correlation_heatmap.png)
+
+### Full Correlation Matrix
+
+| | price | a | b |
+|---|---|---|---|
+| **price** |1.000|0.709|0.709|
+| **a** |0.709|1.000|1.000|
+| **b** |0.709|1.000|1.000|
+
+## Feature Engineering Recommendations
+
+### High Priority
+
+- **Log Transform** — **price**: 'price' is highly skewed (skew=2.57); consider a log1p transform to normalize the distribution before modeling
+- **Encoding** — **category**: 'category' has high cardinality (20 unique values); one-hot encoding would produce many sparse columns — consider target encoding, ordinal encoding, or embeddings
+
+### Medium Priority
+
+- **Interaction Term** — **price** × **a**: 'price' and 'a' are strongly positively correlated (r=0.709); consider an interaction term or investigate multicollinearity before including both in a model
+- **Interaction Term** — **price** × **b**: 'price' and 'b' are strongly positively correlated (r=0.709); consider an interaction term or investigate multicollinearity before including both in a model
+- **Interaction Term** — **a** × **b**: 'a' and 'b' are strongly positively correlated (r=1.000); consider an interaction term or investigate multicollinearity before including both in a model
+
