@@ -311,6 +311,19 @@ def build_graph(
         tool_result_messages: list[dict] = []
         step_base = len(state["trace_entries"])
 
+        # Inferred column types, carrying any correction uncertainty_check
+        # already applied. Downstream analyses route on these instead of
+        # re-deriving a column set from pandas dtypes, which is what gave
+        # identifiers histograms and 0/1 flags transform advice (issue #17).
+        # None until schema_inference has run, which keeps the fallback
+        # dtype behaviour for a graph whose first tool call is something else.
+        schema = state["tool_results"].get("schema_inference")
+        column_types = (
+            {col["name"]: col["inferred_type"] for col in schema.get("columns", [])}
+            if schema
+            else None
+        )
+
         for i, block in enumerate(tool_use_blocks):
             tool_name = block["name"]
             tool_args = block.get("input") or {}
@@ -320,7 +333,12 @@ def build_graph(
             if tool is None:
                 output = llm_output = {"error": f"Unknown tool: {tool_name}"}
             else:
-                output = tool.run(state["df"], **tool_args)
+                call_args = dict(tool_args)
+                if column_types is not None:
+                    # setdefault so an explicit argument from the model wins;
+                    # tools that don't route on types absorb it via **kwargs.
+                    call_args.setdefault("column_types", column_types)
+                output = tool.run(state["df"], **call_args)
                 llm_output = tool.to_llm_dict(output)
 
             # Full output stays in state for chart generation and rendering;

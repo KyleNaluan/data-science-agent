@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import pandas as pd
 
-from .base import Tool
+from .base import Tool, select_numeric_columns
 
 
 def _describe_outliers(col: str, iqr_count: int, zscore_count: int, n: int) -> str:
@@ -70,15 +70,10 @@ class OutlierTool(Tool):
         df: pd.DataFrame,
         columns: list[str] | None = None,
         zscore_threshold: float = 3.0,
+        column_types: dict[str, str] | None = None,
         **kwargs,
     ) -> dict:
-        if columns is None:
-            numeric_cols = df.select_dtypes(include="number").columns.tolist()
-        else:
-            numeric_cols = [
-                c for c in columns
-                if c in df.columns and pd.api.types.is_numeric_dtype(df[c])
-            ]
+        numeric_cols = select_numeric_columns(df, columns, column_types)
 
         results = []
         for col_name in numeric_cols:

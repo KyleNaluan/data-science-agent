@@ -4,7 +4,7 @@ import math
 
 import pandas as pd
 
-from .base import Tool
+from .base import Tool, select_numeric_columns
 
 
 def _describe_correlation(col_a: str, col_b: str, r: float) -> str:
@@ -58,9 +58,10 @@ class CorrelationTool(Tool):
         df: pd.DataFrame,
         min_abs_correlation: float = 0.3,
         top_n: int = 10,
+        column_types: dict[str, str] | None = None,
         **kwargs,
     ) -> dict:
-        numeric_df = df.select_dtypes(include="number")
+        numeric_df = df[select_numeric_columns(df, None, column_types)]
         if numeric_df.shape[1] < 2:
             return {"columns": [], "matrix": {}, "ranked_pairs": [], "narrative_pairs": []}
 

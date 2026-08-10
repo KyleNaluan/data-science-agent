@@ -3,7 +3,7 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-from .base import Tool
+from .base import Tool, select_numeric_columns
 
 
 def _describe_distribution(col: str, skew: float, kurt: float, n: int) -> str:
@@ -55,14 +55,14 @@ class DistributionTool(Tool):
             "required": [],
         }
 
-    def run(self, df: pd.DataFrame, columns: list[str] | None = None, **kwargs) -> dict:
-        if columns is None:
-            numeric_cols = df.select_dtypes(include="number").columns.tolist()
-        else:
-            numeric_cols = [
-                c for c in columns
-                if c in df.columns and pd.api.types.is_numeric_dtype(df[c])
-            ]
+    def run(
+        self,
+        df: pd.DataFrame,
+        columns: list[str] | None = None,
+        column_types: dict[str, str] | None = None,
+        **kwargs,
+    ) -> dict:
+        numeric_cols = select_numeric_columns(df, columns, column_types)
 
         results = []
         for col_name in numeric_cols:

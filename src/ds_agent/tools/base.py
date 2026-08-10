@@ -3,6 +3,54 @@ from abc import ABC, abstractmethod
 import pandas as pd
 
 
+def select_numeric_columns(
+    df: pd.DataFrame,
+    requested: list[str] | None = None,
+    column_types: dict[str, str] | None = None,
+) -> list[str]:
+    """Choose the columns a numeric analysis should actually run over.
+
+    With `column_types` — the inferred types from schema_inference, after any
+    checkpoint correction — only columns typed `numeric` qualify. Identifiers,
+    boolean flags, datetimes and categoricals are excluded even when pandas
+    happened to store them as numbers, which is what stopped primary keys from
+    getting histograms and 0/1 flags from getting outlier analyses.
+
+    Without `column_types` the selection falls back to dtype, so every tool
+    stays directly callable against a bare DataFrame with no LLM and no schema
+    in play. The type filter applies to an explicitly requested column list
+    too: a caller asking for an identifier still does not get one analysed.
+    """
+    candidates = list(df.columns) if requested is None else requested
+    selected = []
+    for name in candidates:
+        if name not in df.columns:
+            continue
+        series = df[name]
+        # is_numeric_dtype() accepts bool, select_dtypes("number") does not.
+        if not pd.api.types.is_numeric_dtype(series) or pd.api.types.is_bool_dtype(series):
+            continue
+        if column_types is not None and column_types.get(name) != "numeric":
+            continue
+        selected.append(name)
+    return selected
+
+
+def select_categorical_columns(
+    df: pd.DataFrame,
+    column_types: dict[str, str] | None = None,
+) -> list[str]:
+    """Choose the columns a categorical analysis should run over.
+
+    With `column_types`, `inferred_type == "categorical"` decides. Without it,
+    fall back to dtype — which is what let a datetime column stored as strings
+    be handed one-hot encoding advice.
+    """
+    if column_types is not None:
+        return [c for c in df.columns if column_types.get(c) == "categorical"]
+    return df.select_dtypes(include=["str", "object", "category"]).columns.tolist()
+
+
 class Tool(ABC):
     @property
     @abstractmethod
