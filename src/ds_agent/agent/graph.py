@@ -31,6 +31,7 @@ from ..tools.join_key import JoinKeyInferenceTool
 from ..tools.schema_inference import parse_datetime_columns
 from ..uncertainty import (
     TINY_DATASET_THRESHOLD,
+    CheckpointHandler,
     UncertaintyTrigger,
     handle_uncertainty,
     is_interactive,
@@ -203,7 +204,8 @@ def _evaluate_uncertainty(
     interactive: bool,
     thresholds: ThresholdConfig,
     schema_hints: dict[str, str] | None,
-) -> tuple[list[dict], dict[str, str]]:
+    handler: CheckpointHandler | None = None,
+) -> tuple[list[dict], dict[str, str], set[tuple[str, str]]]:
     """One pass of every uncertainty trigger over the tool results seen so far.
 
     Mirrors the checks the pre-Phase-3 per-turn `uncertainty_check` node ran,
@@ -212,9 +214,23 @@ def _evaluate_uncertainty(
     and once after missing_value_analysis (high missing rate), so later sweep
     tools see corrected types (issue #17) exactly as before. `existing_checked`
     dedupes across those calls the same way the old node deduped across turns.
+
+    handler: forwarded to every `handle_uncertainty` call below unchanged
+    (section 3.1's blocker #2) -- None keeps today's Cli/AutoDefault
+    behavior; a `WebHandler` (issue E4) pauses this call until a human
+    answers instead.
+
+    Returns a third element, `newly_checked`: every trigger key evaluated in
+    this pass, flagged or not. A trigger a human explicitly answers (via
+    CliHandler or WebHandler) returns no FlaggedAssumption -- the caller's
+    dedup set must still record it as checked, or the tiny_dataset trigger
+    (evaluated on both the schema_inference and missing_value_analysis
+    passes, since both share this function) asks the same question twice
+    within one sweep whenever nothing was silently defaulted (issue E4).
     """
     new_flagged: list[dict] = []
     type_overrides: dict[str, str] = {}
+    newly_checked: set[tuple[str, str]] = set()
 
     schema = tool_results.get("schema_inference")
     if schema:
@@ -231,7 +247,8 @@ def _evaluate_uncertainty(
                 default="proceed",
                 context={"trigger_id": "__tiny_dataset__", "row_count": row_count},
             )
-            _, assumption = handle_uncertainty(trigger, interactive=interactive)
+            _, assumption = handle_uncertainty(trigger, interactive=interactive, handler=handler)
+            newly_checked.add(tiny_key)
             if assumption:
                 new_flagged.append(assumption.to_dict())
 
@@ -257,7 +274,8 @@ def _evaluate_uncertainty(
                     "ambiguity_reason": col.get("ambiguity_reason", ""),
                 },
             )
-            resolved, assumption = handle_uncertainty(trigger, interactive=interactive)
+            resolved, assumption = handle_uncertainty(trigger, interactive=interactive, handler=handler)
+            newly_checked.add(check_key)
             if assumption:
                 new_flagged.append(assumption.to_dict())
             else:
@@ -288,7 +306,8 @@ def _evaluate_uncertainty(
                             "inferred_type": inferred_type,
                         },
                     )
-                    resolved, assumption = handle_uncertainty(trigger, interactive=interactive)
+                    resolved, assumption = handle_uncertainty(trigger, interactive=interactive, handler=handler)
+                    newly_checked.add(check_key)
                     if assumption:
                         new_flagged.append(assumption.to_dict())
                     else:
@@ -319,11 +338,12 @@ def _evaluate_uncertainty(
                         "imputation_recommendation": col["imputation_recommendation"],
                     },
                 )
-                _, assumption = handle_uncertainty(trigger, interactive=interactive)
+                _, assumption = handle_uncertainty(trigger, interactive=interactive, handler=handler)
+                newly_checked.add(check_key)
                 if assumption:
                     new_flagged.append(assumption.to_dict())
 
-    return new_flagged, type_overrides
+    return new_flagged, type_overrides, newly_checked
 
 
 # ---------------------------------------------------------------------------
@@ -585,6 +605,7 @@ def build_graph(
     thresholds: ThresholdConfig | None = None,
     schema_hints: dict[str, str] | None = None,
     narrator_client: LLMClient | None = None,
+    checkpoint_handler: CheckpointHandler | None = None,
 ) -> Any:
     """
     Build and compile the LangGraph state machine.
@@ -623,6 +644,16 @@ def build_graph(
       still uses) therefore keeps narration off by default and makes zero
       extra LLM calls, exactly as issue D4 shipped it — reusing a single
       client for both roles is an explicit `LLMClientMap`, not implicit.
+
+    checkpoint_handler: how every uncertainty trigger raised during this run
+      is answered (report.md section 3.1's blocker #2). None (the default,
+      what every caller before issue E4 passes) keeps the existing
+      behaviour unchanged: `handle_uncertainty` falls back to
+      `default_handler(interactive)` -- `CliHandler` at a terminal,
+      `AutoDefaultHandler` otherwise. A `WebHandler` (ds_agent_web) pauses
+      the run and waits for a human to answer through the web UI instead;
+      any `CheckpointHandler` works here, since the graph never constructs
+      one itself.
     """
     if isinstance(llm_client, LLMClientMap):
         _investigator = llm_client.investigator
@@ -680,7 +711,9 @@ def build_graph(
                         "confidence": confidence,
                     },
                 )
-                _, assumption = handle_uncertainty(trigger, interactive=_interactive)
+                _, assumption = handle_uncertainty(
+                    trigger, interactive=_interactive, handler=checkpoint_handler
+                )
                 if assumption:
                     flagged.append(assumption.to_dict())
                 # Proceed with best candidate regardless (default = "proceed")
@@ -717,6 +750,14 @@ def build_graph(
         trace_entries: list[dict] = []
         new_flagged: list[dict] = []
         seen = list(state["flagged_assumptions"])
+        # Every trigger key evaluated so far in this sweep, whether or not it
+        # produced a FlaggedAssumption. Tracked separately from `seen`
+        # because a trigger a human explicitly answers (CliHandler,
+        # WebHandler) never flags one -- deriving "already checked" purely
+        # from `seen` re-asks that same question on the next pass below
+        # (issue E4; tiny_dataset is evaluated on both the schema_inference
+        # and missing_value_analysis passes).
+        checked_keys: set[tuple[str, str]] = {_assumption_key(a) for a in seen}
 
         for i, tool in enumerate(tools):
             schema = tool_results.get("schema_inference")
@@ -741,12 +782,13 @@ def build_graph(
             # Fire uncertainty checks as soon as their prerequisite tool has
             # run, so later sweep tools route on corrected types (issue #17).
             if tool.name in ("schema_inference", "missing_value_analysis"):
-                existing_checked = {_assumption_key(a) for a in seen}
-                pass_flagged, type_overrides = _evaluate_uncertainty(
-                    tool_results, existing_checked, _interactive, _thresholds, schema_hints,
+                pass_flagged, type_overrides, newly_checked = _evaluate_uncertainty(
+                    tool_results, checked_keys, _interactive, _thresholds, schema_hints,
+                    handler=checkpoint_handler,
                 )
                 new_flagged.extend(pass_flagged)
                 seen.extend(pass_flagged)
+                checked_keys |= newly_checked
                 if type_overrides:
                     tool_results["schema_inference"] = _apply_type_overrides(
                         tool_results["schema_inference"], type_overrides

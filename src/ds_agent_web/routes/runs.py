@@ -1,4 +1,4 @@
-"""Run trigger + progress (E2).
+"""Run trigger + progress (E2) and checkpoint pause/resume (E4).
 
 `POST /runs` starts a background run and redirects to its progress page;
 `GET /runs/{id}/events` streams that run's progress over SSE. Every fragment
@@ -6,6 +6,10 @@ sent down the SSE stream is rendered HTML (`partials/progress_*.html`), not
 JSON -- htmx's SSE extension swaps SSE `data:` payloads straight into the
 DOM, so the server renders, the browser only swaps (report.md section
 3.2's case for HTMX over a client-side framework).
+
+`POST /runs/{id}/checkpoints/{cid}` is the other half of E4: it answers a
+pending `WebHandler` checkpoint, which unblocks that run's background
+thread (`checkpoints.WebHandler.resolve` is sitting on `Event.wait()`).
 """
 
 from __future__ import annotations
@@ -55,14 +59,21 @@ def _render_event(request: Request, run_id: str, item: dict) -> tuple[str, str]:
             node=node, label=NODE_LABELS.get(node, node),
         )
         return "node", html
+    if item["type"] == "checkpoint":
+        store: Store = request.app.state.store
+        checkpoint = store.get_checkpoint(item["checkpoint_id"])
+        html = _render(
+            request, "partials/checkpoint_form.html", run_id=run_id, checkpoint=checkpoint,
+        )
+        return "checkpoint", html
     if item["type"] == "done":
         html = _render(request, "partials/run_done.html", run_id=run_id)
         return "done", html
     if item["type"] == "error":
         html = _render(request, "partials/run_error.html", message=item.get("message", ""))
         return "error", html
-    # Forward-compatible default for event types this route doesn't know
-    # about yet (e.g. E4's "checkpoint") -- render nothing rather than 500.
+    # Forward-compatible default for an event type this route doesn't know
+    # about -- render nothing rather than 500.
     return item["type"], ""
 
 
@@ -88,6 +99,8 @@ def create_run(request: Request, dataset_id: str = Form(...)) -> RedirectRespons
         events=events_q,
         llm_client_map=request.app.state.llm_client_map,
         report_sink=request.app.state.run_reports,
+        checkpoint_ready=request.app.state.checkpoint_ready,
+        checkpoint_answers=request.app.state.checkpoint_answers,
     )
 
     return RedirectResponse(url=f"/runs/{run_id}", status_code=status.HTTP_303_SEE_OTHER)
@@ -100,6 +113,11 @@ def run_detail(request: Request, run_id: str) -> HTMLResponse:
     if run is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Run not found.")
     dataset = store.get_dataset(run.dataset_id)
+    # Read fresh from the store rather than relying on having seen the SSE
+    # "checkpoint" event -- makes the question survive a page refresh or a
+    # reconnect, since the background thread is genuinely still blocked on
+    # it regardless of who's watching (store.get_pending_checkpoint).
+    pending_checkpoint = store.get_pending_checkpoint(run_id)
     return request.app.state.templates.TemplateResponse(
         request,
         "run.html",
@@ -108,7 +126,33 @@ def run_detail(request: Request, run_id: str) -> HTMLResponse:
             "dataset": dataset,
             "node_order": NODE_ORDER,
             "node_labels": NODE_LABELS,
+            "pending_checkpoint": pending_checkpoint,
         },
+    )
+
+
+@router.post("/runs/{run_id}/checkpoints/{checkpoint_id}", response_class=HTMLResponse)
+def answer_checkpoint(
+    request: Request, run_id: str, checkpoint_id: str, answer: str = Form("")
+) -> HTMLResponse:
+    store: Store = request.app.state.store
+    checkpoint = store.get_checkpoint(checkpoint_id)
+    if checkpoint is None or checkpoint.run_id != run_id:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Checkpoint not found.")
+
+    ready = request.app.state.checkpoint_ready.get(checkpoint_id)
+    if checkpoint.status != "pending" or ready is None:
+        raise HTTPException(status.HTTP_409_CONFLICT, "This checkpoint was already answered.")
+
+    store.answer_checkpoint(checkpoint_id, answer, _now())
+    # Set before waking the blocked run thread, so checkpoints.WebHandler
+    # reads a value that is already there the instant it resumes.
+    request.app.state.checkpoint_answers[checkpoint_id] = answer
+    store.update_run_status(run_id, "running", _now())
+    ready.set()
+
+    return request.app.state.templates.TemplateResponse(
+        request, "partials/checkpoint_submitted.html", {}
     )
 
 

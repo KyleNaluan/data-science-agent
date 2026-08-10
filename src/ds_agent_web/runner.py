@@ -27,6 +27,7 @@ from ds_agent.cli import _DEFAULT_TOOLS
 from ds_agent.llm.roles import LLMClientMap
 from ds_agent.report.model import ReportModel
 
+from .checkpoints import WebHandler
 from .store import Store
 
 # The graph's fixed node order (agent/graph.py's build_graph docstring) --
@@ -59,6 +60,8 @@ def execute_run(
     events: "queue.Queue[dict | None]",
     llm_client_map: LLMClientMap | None = None,
     report_sink: "MutableMapping[str, ReportModel] | None" = None,
+    checkpoint_ready: "MutableMapping[str, threading.Event] | None" = None,
+    checkpoint_answers: "MutableMapping[str, str] | None" = None,
 ) -> None:
     """Run the full graph for one dataset, reporting progress as it goes.
 
@@ -68,27 +71,43 @@ def execute_run(
     report, it does not fail the run" for engine-internal failures, and
     extending the same degrade-not-crash posture to the web run itself.
 
-    Uncertainty triggers hit during this run resolve via the graph's default
-    handler (AutoDefaultHandler when not a terminal -- see
-    `handle_uncertainty`): the documented default is applied and disclosed
-    as a flagged assumption, exactly like an unattended CLI run. E4 adds a
-    `WebHandler` that pauses instead; that lands as a `checkpoint_handler`
-    argument here once `build_graph` supports one.
-
     report_sink: written to directly (`report_sink[run_id] = report_model`)
     the moment `report_assembly` produces a model, independent of whether
     any SSE client is connected to see the "done" event that also carries
     it (E3) -- report.md's `ReportModel` is the single source the report
     routes render; this is the only place it is captured, since `deliver()`
     writes markdown/charts to disk but never serializes the model itself.
+
+    checkpoint_ready/checkpoint_answers: process-wide, checkpoint-id-keyed
+    maps (app.state) this run's `WebHandler` uses to pause on an
+    uncertainty trigger and wait for `routes.runs.answer_checkpoint` to
+    resolve it (E4). Both None (the default) runs with no checkpoint
+    handler at all: `build_graph` then falls back to `AutoDefaultHandler`
+    (interactive=False below), applying and disclosing the documented
+    default exactly like an unattended CLI run -- the same behavior E2
+    shipped before WebHandler existed.
     """
     store.update_run_status(run_id, "running", _now())
+    checkpoint_handler = None
+    if checkpoint_ready is not None and checkpoint_answers is not None:
+        def _on_pending(checkpoint_id: str) -> None:
+            store.update_run_status(run_id, "awaiting_checkpoint", _now())
+            events.put({"type": "checkpoint", "checkpoint_id": checkpoint_id})
+
+        checkpoint_handler = WebHandler(
+            store=store,
+            run_id=run_id,
+            checkpoint_ready=checkpoint_ready,
+            checkpoint_answers=checkpoint_answers,
+            on_pending=_on_pending,
+        )
     try:
         compiled = build_graph(
             llm_client=llm_client_map,
             tools=_DEFAULT_TOOLS,
             # A web server is never a terminal.
             interactive=False,
+            checkpoint_handler=checkpoint_handler,
         )
         initial_state = {
             "csv_path": csv_path,
@@ -130,6 +149,8 @@ def start_run(
     events: "queue.Queue[dict | None]",
     llm_client_map: LLMClientMap | None = None,
     report_sink: "MutableMapping[str, ReportModel] | None" = None,
+    checkpoint_ready: "MutableMapping[str, threading.Event] | None" = None,
+    checkpoint_answers: "MutableMapping[str, str] | None" = None,
 ) -> threading.Thread:
     """Spawn `execute_run` on a daemon background thread and return it
     already started -- the route that calls this returns to the client
@@ -145,6 +166,8 @@ def start_run(
             events=events,
             llm_client_map=llm_client_map,
             report_sink=report_sink,
+            checkpoint_ready=checkpoint_ready,
+            checkpoint_answers=checkpoint_answers,
         ),
         daemon=True,
     )

@@ -73,6 +73,12 @@ def create_app(
     # it. In-memory only -- does not survive a process restart (documented
     # limitation, docs/web-deployment.md).
     app.state.run_reports = {}
+    # checkpoint_id -> threading.Event / answer string (E4, checkpoints.WebHandler
+    # + routes.runs.answer_checkpoint). Keyed by checkpoint id rather than
+    # run id since a checkpoint id is globally unique (uuid4) and the resume
+    # route only ever has the checkpoint id from its URL.
+    app.state.checkpoint_ready = {}
+    app.state.checkpoint_answers = {}
 
     app.mount("/static", StaticFiles(directory=str(_STATIC_DIR)), name="static")
     app.mount("/artifacts", StaticFiles(directory=str(runs_dir(resolved_data_dir))), name="artifacts")

@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from ds_agent_web.runner import NODE_ORDER
 
+from .conftest import drain_run, upload_csv
 from .conftest import read_sse_events as _read_sse_events
-from .conftest import upload_csv
 
 
 class TestRunTrigger:
@@ -34,9 +34,17 @@ class TestRunTrigger:
 
 class TestSSEProgress:
     def test_events_arrive_in_node_order_and_the_run_completes(self, client, app):
+        # simple.csv has an ambiguous "id" column and a fully-missing
+        # "notes" column, both of which now raise a checkpoint (E4);
+        # drain_run auto-accepts each one's default. It never touches the
+        # run's own SSE queue, so connecting afterward gets the full
+        # backlog (every node/checkpoint/done event, in order) exactly
+        # once -- see drain_run's docstring.
         dataset = upload_csv(client, "simple.csv")
         resp = client.post("/runs", data={"dataset_id": dataset["id"]}, follow_redirects=False)
         run_id = resp.headers["location"].rsplit("/", 1)[-1]
+
+        assert drain_run(client, app, run_id) == "done"
 
         with client.stream("GET", f"/runs/{run_id}/events") as stream:
             events = _read_sse_events(stream)
@@ -77,13 +85,19 @@ class TestSSEProgress:
         assert run.status == "error"
         assert "engine exploded" in run.error
 
-    def test_reconnecting_after_completion_reports_the_stored_terminal_status(self, client):
+    def test_reconnecting_after_completion_reports_the_stored_terminal_status(self, client, app):
         dataset = upload_csv(client, "tiny_dataset.csv")
         resp = client.post("/runs", data={"dataset_id": dataset["id"]}, follow_redirects=False)
         run_id = resp.headers["location"].rsplit("/", 1)[-1]
 
+        assert drain_run(client, app, run_id) == "done"
+
+        # A first connection drains the full backlog (node events, the
+        # tiny_dataset checkpoint, done) to completion -- retiring the
+        # run's queue (routes.runs) so this second, later connection falls
+        # back to the store's terminal status instead.
         with client.stream("GET", f"/runs/{run_id}/events") as stream:
-            _read_sse_events(stream)  # drain to completion
+            _read_sse_events(stream)
 
         with client.stream("GET", f"/runs/{run_id}/events") as stream:
             events = _read_sse_events(stream)

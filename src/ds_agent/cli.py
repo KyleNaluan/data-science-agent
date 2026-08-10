@@ -15,6 +15,7 @@ from .agent.graph import build_graph
 from .config import load_thresholds
 from .llm.base import LLMClient
 from .llm.roles import LLMClientMap
+from .uncertainty import CheckpointHandler
 from .tools.categorical_profile import CategoricalProfileTool
 from .tools.correlation import CorrelationTool
 from .tools.distribution import DistributionTool
@@ -97,6 +98,7 @@ def run_agent(
     schema_hints: dict[str, str] | None = None,
     extra_csv_paths: list[str] | None = None,
     narrator_client: LLMClient | None = None,
+    checkpoint_handler: CheckpointHandler | None = None,
 ) -> dict:
     """
     Run the agent pipeline end-to-end and return the final graph state.
@@ -124,6 +126,11 @@ def run_agent(
     narrator_client: LLMClient used for per-section narrative synthesis
       (issue D4). None (the default) disables narration -- every section
       keeps its deterministic lead and no extra LLM calls are made.
+    checkpoint_handler: how uncertainty triggers are answered (issue E4).
+      None (the default, what the CLI below always passes) keeps today's
+      behaviour: `default_handler(interactive)` -- prompt at a terminal,
+      auto-default otherwise. A caller outside the CLI (ds_agent_web) can
+      pass a `WebHandler` to pause the run for a web form's answer instead.
     """
     thresholds = load_thresholds(
         **{
@@ -141,6 +148,7 @@ def run_agent(
         thresholds=thresholds,
         schema_hints=schema_hints,
         narrator_client=narrator_client,
+        checkpoint_handler=checkpoint_handler,
     )
     initial_state = {
         "csv_path": csv_path,

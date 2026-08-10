@@ -119,6 +119,23 @@ class TestInteractivePath:
         # After user clarifies types, [!] markers should be gone
         assert "[!]" not in content
 
+    def test_interactive_tiny_dataset_is_only_asked_once(self, tmp_path):
+        """Regression test (issue E4): the sweep evaluates uncertainty
+        twice -- once after schema_inference, once after
+        missing_value_analysis -- so both passes see the tiny_dataset
+        trigger. Answering it explicitly (no FlaggedAssumption produced)
+        must still count as "checked" on the second pass, or it gets asked
+        twice for one dataset.
+        """
+        with patch("builtins.input", return_value="") as mock_input:
+            run_agent(
+                csv_path=TINY_CSV,
+                output_dir=str(tmp_path),
+                llm_client=_make_fake_llm(),
+                interactive=True,
+            )
+        assert mock_input.call_count == 1
+
     def test_all_five_sections_present_in_uncertainty_run(self, tmp_path):
         run_agent(
             csv_path=AMBIGUOUS_CSV,

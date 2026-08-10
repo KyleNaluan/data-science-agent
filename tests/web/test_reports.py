@@ -32,9 +32,9 @@ ALL_SECTION_KINDS = (
 
 
 class TestFullReportPage:
-    def test_renders_all_ten_sections_in_order(self, client):
+    def test_renders_all_ten_sections_in_order(self, client, app):
         dataset = upload_csv(client, "simple.csv")
-        run_id = run_dataset_and_wait(client, dataset["id"])
+        run_id = run_dataset_and_wait(client, app, dataset["id"])
 
         resp = client.get(f"/runs/{run_id}/report")
         assert resp.status_code == 200
@@ -46,25 +46,25 @@ class TestFullReportPage:
         assert all(p != -1 for p in positions), positions
         assert positions == sorted(positions)
 
-    def test_data_quality_scorecard_reflects_the_dataset(self, client):
+    def test_data_quality_scorecard_reflects_the_dataset(self, client, app):
         dataset = upload_csv(client, "simple.csv")
-        run_id = run_dataset_and_wait(client, dataset["id"])
+        run_id = run_dataset_and_wait(client, app, dataset["id"])
 
         resp = client.get(f"/runs/{run_id}/report")
         # simple.csv's columns (id, age, salary, department, hire_date, notes)
         assert "department" in resp.text
         assert "salary" in resp.text
 
-    def test_correlation_chart_is_referenced_inline(self, client):
+    def test_correlation_chart_is_referenced_inline(self, client, app):
         dataset = upload_csv(client, "simple.csv")
-        run_id = run_dataset_and_wait(client, dataset["id"])
+        run_id = run_dataset_and_wait(client, app, dataset["id"])
 
         resp = client.get(f"/runs/{run_id}/report")
         assert f"/artifacts/{run_id}/charts/" in resp.text
 
-    def test_chart_image_is_actually_servable(self, client):
+    def test_chart_image_is_actually_servable(self, client, app):
         dataset = upload_csv(client, "simple.csv")
-        run_id = run_dataset_and_wait(client, dataset["id"])
+        run_id = run_dataset_and_wait(client, app, dataset["id"])
 
         report = client.get(f"/runs/{run_id}/report").text
         start = report.find(f"/artifacts/{run_id}/charts/")
@@ -104,9 +104,9 @@ class TestFullReportPage:
 
 
 class TestSingleSectionPage:
-    def test_renders_just_the_requested_section(self, client):
+    def test_renders_just_the_requested_section(self, client, app):
         dataset = upload_csv(client, "simple.csv")
-        run_id = run_dataset_and_wait(client, dataset["id"])
+        run_id = run_dataset_and_wait(client, app, dataset["id"])
 
         resp = client.get(f"/runs/{run_id}/report/{SECTION_SCORECARD}")
         assert resp.status_code == 200
@@ -114,16 +114,16 @@ class TestSingleSectionPage:
         # Sections other than the requested one aren't rendered on this page.
         assert f'id="{SECTION_MODEL_READINESS}"' not in resp.text
 
-    def test_unknown_section_kind_is_404(self, client):
+    def test_unknown_section_kind_is_404(self, client, app):
         dataset = upload_csv(client, "simple.csv")
-        run_id = run_dataset_and_wait(client, dataset["id"])
+        run_id = run_dataset_and_wait(client, app, dataset["id"])
 
         resp = client.get(f"/runs/{run_id}/report/not_a_real_section")
         assert resp.status_code == 404
 
-    def test_nav_links_to_every_section(self, client):
+    def test_nav_links_to_every_section(self, client, app):
         dataset = upload_csv(client, "simple.csv")
-        run_id = run_dataset_and_wait(client, dataset["id"])
+        run_id = run_dataset_and_wait(client, app, dataset["id"])
 
         resp = client.get(f"/runs/{run_id}/report/{SECTION_KEY_FINDINGS}")
         for kind in ALL_SECTION_KINDS:

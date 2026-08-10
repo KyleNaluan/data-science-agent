@@ -16,6 +16,14 @@
       </ul>
     </section>
 
+    <section id="checkpoint-slot" sse-swap="checkpoint" hx-swap="innerHTML">
+      {% if pending_checkpoint %}
+        {% with checkpoint = pending_checkpoint, run_id = run.id %}
+          {% include "partials/checkpoint_form.html" %}
+        {% endwith %}
+      {% endif %}
+    </section>
+
     <section id="run-status" sse-swap="done,error" hx-swap="innerHTML">
       {% if run.status == "done" %}
         <p class="run-status done">Run complete. <a class="button" href="/runs/{{ run.id }}/report">View report</a></p>

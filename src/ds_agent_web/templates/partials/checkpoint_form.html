@@ -1,0 +1,19 @@
+<div class="checkpoint-form">
+  <h3>Needs your input</h3>
+  <p>{{ checkpoint.question }}</p>
+  <form
+    hx-post="/runs/{{ run_id }}/checkpoints/{{ checkpoint.id }}"
+    hx-target="#checkpoint-slot"
+    hx-swap="innerHTML"
+  >
+    <label for="checkpoint-answer-{{ checkpoint.id }}">Your answer</label>
+    <input
+      type="text"
+      id="checkpoint-answer-{{ checkpoint.id }}"
+      name="answer"
+      placeholder="{{ checkpoint.default_value }}"
+    >
+    <p class="muted">Leave blank to accept the default: <code>{{ checkpoint.default_value }}</code></p>
+    <button type="submit">Submit</button>
+  </form>
+</div>
