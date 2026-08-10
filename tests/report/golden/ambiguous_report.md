@@ -3,6 +3,13 @@
 **Source:** `tests/fixtures/ambiguous_id.csv`
 
 
+## Key Findings
+
+1. **[WARNING]** high-cardinality integer column — may be a numeric ID rather than a measurement
+
+2. **[WARNING]** high-cardinality integer column — may be a numeric ID rather than a measurement
+
+
 ## Executive Summary
 
 _Not yet analyzed in this run._

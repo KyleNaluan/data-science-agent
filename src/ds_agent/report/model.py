@@ -29,6 +29,10 @@ _UNSAFE_FILENAME_CHARS = re.compile(r"[^\w\-]")
 
 # Section identity. A view dispatches on these rather than on the section
 # title, which is display text and may be reworded.
+# Key Findings is first (issue D3): a ranked, evidence-linked summary the
+# reader sees before anything else, directly addressing the "hard to track"
+# complaint that motivated it (report.md section 1.3 / 2.7).
+SECTION_KEY_FINDINGS = "key_findings"
 SECTION_EXECUTIVE_SUMMARY = "executive_summary"
 SECTION_SCORECARD = "data_quality_scorecard"
 SECTION_DISTRIBUTIONS = "distributions"
@@ -43,6 +47,12 @@ SECTION_MODEL_READINESS = "model_readiness"
 SEVERITY_INFO = "info"
 SEVERITY_WARNING = "warning"
 SEVERITY_CRITICAL = "critical"
+
+# Ranking weight for Key Findings (issue D3): severity is the primary key,
+# confidence (Finding.confidence) the tiebreaker. Kept alongside the
+# vocabulary it ranks rather than inside the builder, since a view that
+# wants to re-sort findings itself needs the same weights.
+SEVERITY_RANK = {SEVERITY_INFO: 0, SEVERITY_WARNING: 1, SEVERITY_CRITICAL: 2}
 
 # FindingGroup.key vocabulary. Shared between the builder that fills the
 # groups and the views that look them up.
@@ -103,13 +113,17 @@ class Finding:
     """One statement the report makes about the data.
 
     `text` is the claim, `detail` the supporting numbers, `chart` the evidence.
-    `severity` and `columns` carry no weight in the markdown view yet; they are
-    what a ranked Key Findings section reads.
+    `severity` and `confidence` are what the Key Findings section (issue D3)
+    ranks by: severity primary, confidence the tiebreaker. `confidence`
+    defaults to 1.0 — a deterministic aggregate statistic is certain by
+    construction; an investigation's LLM-interpreted verdict (report.builder)
+    is given a lower default since it is read, not computed.
     """
 
     text: str
     detail: str = ""
     severity: str = SEVERITY_INFO
+    confidence: float = 1.0
     columns: tuple[str, ...] = ()
     source: str = ""  # the tool this came from
     chart: ChartRef | None = None

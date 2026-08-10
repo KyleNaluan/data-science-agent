@@ -30,11 +30,13 @@ from .model import (
     SECTION_EXECUTIVE_SUMMARY,
     SECTION_FEATURE_ENGINEERING,
     SECTION_GROUP_COMPARISONS,
+    SECTION_KEY_FINDINGS,
     SECTION_MODEL_READINESS,
     SECTION_SCORECARD,
     SECTION_TEMPORAL_PROFILE,
     SEVERITY_CRITICAL,
     SEVERITY_INFO,
+    SEVERITY_RANK,
     SEVERITY_WARNING,
     ChartRef,
     ColumnProfile,
@@ -54,6 +56,20 @@ NO_CATEGORICAL_COLUMNS_TEXT = "_No categorical columns found for profiling._\n"
 NO_DATETIME_COLUMNS_TEXT = "_No datetime columns found for temporal analysis._\n"
 NO_GROUP_COMPARISONS_TEXT = "_No valid numeric/categorical pairs found for group comparison._\n"
 NO_READINESS_SIGNAL_TEXT = "_No model-readiness signals to report for this dataset._\n"
+NO_KEY_FINDINGS_TEXT = "_No high-severity findings surfaced by this run._\n"
+
+# Ranked list length (issue D3) — the same "cap and rank-first" shape
+# group_comparison's max_pairs and correlation_analysis's top_n already use,
+# so Key Findings stays a skim, not a second copy of every section.
+MAX_KEY_FINDINGS = 10
+
+# Confidence defaults for investigation-derived findings (report.builder,
+# not report.model, since it is the builder that knows what "investigation"
+# vs. "sweep" means). A completed hypothesis is an LLM's read of evidence,
+# not a computed statistic, so it ranks below a sweep finding of the same
+# severity by default; a budget-exhausted proposal has no evidence at all.
+_INVESTIGATION_CONFIDENCE = 0.75
+_UNEXECUTED_INVESTIGATION_CONFIDENCE = 0.2
 
 
 def build_report_model(
@@ -61,6 +77,7 @@ def build_report_model(
     metadata: dict | None = None,
     flagged_assumptions: list[dict] | None = None,
     executive_summary: str | None = None,
+    investigations: list[dict] | None = None,
 ) -> ReportModel:
     """Assemble the report model from a run's accumulated state.
 
@@ -68,37 +85,108 @@ def build_report_model(
     metadata: optional dict with "csv_path" for the report header
     flagged_assumptions: uncertainty resolutions taken without asking the user
     executive_summary: the LLM's closing synthesis, if it produced one
+    investigations: Phase B's hypothesis -> tool -> evidence -> verdict
+      records (issue D2), folded into Key Findings (issue D3)
     """
     schema = tool_results.get("schema_inference")
+
+    # Built before Key Findings so it can rank across everything else's
+    # findings — Key Findings is derived from these, not a tenth data source.
+    other_sections = (
+        _executive_summary_section(executive_summary),
+        _scorecard_section(
+            schema,
+            tool_results.get("missing_value_analysis"),
+            flagged_assumptions,
+        ),
+        _distributions_section(
+            tool_results.get("distribution_analysis"),
+            tool_results.get("outlier_detection"),
+        ),
+        _categorical_profile_section(tool_results.get("categorical_profile")),
+        _temporal_profile_section(tool_results.get("temporal_profile")),
+        _correlations_section(tool_results.get("correlation_analysis")),
+        _group_comparisons_section(tool_results.get("group_comparison")),
+        _feature_engineering_section(tool_results.get("feature_suggestion")),
+        _model_readiness_section(tool_results.get("model_readiness")),
+    )
 
     return ReportModel(
         source_path=(metadata or {}).get("csv_path", "unknown"),
         row_count=schema.get("row_count") if schema else None,
         column_count=schema.get("column_count") if schema else None,
-        sections=(
-            _executive_summary_section(executive_summary),
-            _scorecard_section(
-                schema,
-                tool_results.get("missing_value_analysis"),
-                flagged_assumptions,
-            ),
-            _distributions_section(
-                tool_results.get("distribution_analysis"),
-                tool_results.get("outlier_detection"),
-            ),
-            _categorical_profile_section(tool_results.get("categorical_profile")),
-            _temporal_profile_section(tool_results.get("temporal_profile")),
-            _correlations_section(tool_results.get("correlation_analysis")),
-            _group_comparisons_section(tool_results.get("group_comparison")),
-            _feature_engineering_section(tool_results.get("feature_suggestion")),
-            _model_readiness_section(tool_results.get("model_readiness")),
-        ),
+        sections=(_key_findings_section(other_sections, investigations),) + other_sections,
     )
 
 
 # ---------------------------------------------------------------------------
 # Sections
 # ---------------------------------------------------------------------------
+
+def _key_findings_section(
+    other_sections: tuple[SectionBody, ...],
+    investigations: list[dict] | None,
+) -> SectionBody:
+    """Rank every warning/critical finding across the other sections plus
+    Phase B's investigation verdicts, severity first then confidence
+    (issue D3). Routine info-level findings (a distribution that is merely
+    symmetric, a low-cardinality categorical) are excluded — the point is a
+    skim, and everything routine is still in its home section. Investigation
+    findings are never excluded this way, budget-exhausted ones included,
+    since a proposal the model couldn't afford to run is exactly the kind of
+    thing a reader benefits from seeing even at low confidence.
+    """
+    candidates: list[Finding] = []
+    for section in other_sections:
+        for col in section.columns:
+            candidates.extend(f for f in col.findings if f.severity != SEVERITY_INFO)
+        for group in section.groups:
+            candidates.extend(f for f in group.findings if f.severity != SEVERITY_INFO)
+    candidates.extend(_investigation_finding(inv) for inv in (investigations or []))
+
+    ranked = sorted(
+        candidates,
+        key=lambda f: (SEVERITY_RANK.get(f.severity, 0), f.confidence),
+        reverse=True,
+    )
+    top = tuple(ranked[:MAX_KEY_FINDINGS])
+
+    if not top:
+        return SectionBody(
+            kind=SECTION_KEY_FINDINGS,
+            title="Key Findings",
+            empty_text=NO_KEY_FINDINGS_TEXT,
+        )
+
+    return SectionBody(
+        kind=SECTION_KEY_FINDINGS,
+        title="Key Findings",
+        empty_text=NO_KEY_FINDINGS_TEXT,
+        groups=(FindingGroup(key="ranked", findings=top),),
+    )
+
+
+def _investigation_finding(investigation: dict) -> Finding:
+    tool_name = investigation.get("tool_name", "?")
+    hypothesis = investigation.get("hypothesis", "")
+
+    if not investigation.get("executed", True):
+        return Finding(
+            text=f"Investigation proposed but not executed (budget exhausted): {hypothesis}",
+            severity=SEVERITY_INFO,
+            confidence=_UNEXECUTED_INVESTIGATION_CONFIDENCE,
+            source=f"investigation:{tool_name}",
+        )
+
+    verdict = investigation.get("verdict")
+    return Finding(
+        text=verdict or hypothesis,
+        detail=f"- Hypothesis: {hypothesis} | Investigated via: {tool_name}",
+        severity=SEVERITY_WARNING,
+        confidence=_INVESTIGATION_CONFIDENCE,
+        source=f"investigation:{tool_name}",
+    )
+
 
 def _executive_summary_section(executive_summary: str | None) -> SectionBody:
     return SectionBody(

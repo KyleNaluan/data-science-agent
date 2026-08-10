@@ -10,7 +10,7 @@ from __future__ import annotations
 import pandas as pd
 import pytest
 
-from ds_agent.report.builder import build_report_model
+from ds_agent.report.builder import NO_KEY_FINDINGS_TEXT, build_report_model
 from ds_agent.report.model import (
     PLACEHOLDER,
     SECTION_CATEGORICAL_PROFILE,
@@ -19,9 +19,11 @@ from ds_agent.report.model import (
     SECTION_EXECUTIVE_SUMMARY,
     SECTION_FEATURE_ENGINEERING,
     SECTION_GROUP_COMPARISONS,
+    SECTION_KEY_FINDINGS,
     SECTION_MODEL_READINESS,
     SECTION_SCORECARD,
     SECTION_TEMPORAL_PROFILE,
+    SEVERITY_INFO,
     SEVERITY_WARNING,
     GROUP_FLAGGED_ASSUMPTIONS,
     GROUP_FLAGGED_COLUMNS,
@@ -33,8 +35,10 @@ from ds_agent.report.model import (
 
 # Canonical section order (CLAUDE.md). Phase 2 (issues #29-#32) added
 # Categorical Profile, Temporal Profile, Group Comparisons, and Model
-# Readiness alongside the original five.
+# Readiness alongside the original five; Phase 3 (issue D3) added Key
+# Findings, first, ranked from the other nine.
 ALL_SECTIONS = [
+    SECTION_KEY_FINDINGS,
     SECTION_EXECUTIVE_SUMMARY,
     SECTION_SCORECARD,
     SECTION_DISTRIBUTIONS,
@@ -164,7 +168,12 @@ class TestSectionInvariant:
         )
         assert [s.kind for s in model.sections] == ALL_SECTIONS
 
-    @pytest.mark.parametrize("kind", ALL_SECTIONS)
+    # Key Findings is derived from the other nine, not tied to one tool's
+    # absence — "nothing ran" and "nothing severity-worthy surfaced" are the
+    # same case for it, so it carries its own empty text either way rather
+    # than the generic "not yet analyzed" PLACEHOLDER (covered separately
+    # below in TestKeyFindingsSection).
+    @pytest.mark.parametrize("kind", [k for k in ALL_SECTIONS if k != SECTION_KEY_FINDINGS])
     def test_unrun_sections_say_so(self, kind):
         model = build_report_model(tool_results={})
         assert model.section(kind).empty_text == PLACEHOLDER
@@ -363,6 +372,86 @@ class TestCorrelationsSection:
             tool_results={"correlation_analysis": {"columns": ["age"], "matrix": {}}}
         ).section(SECTION_CORRELATIONS)
         assert section.matrix is None
+
+
+class TestKeyFindingsSection:
+    """Issue D3: severity x confidence ranking, evidence-linked."""
+
+    def test_empty_when_nothing_ran(self):
+        section = build_report_model(tool_results={}).section(SECTION_KEY_FINDINGS)
+        assert section.groups == ()
+        assert section.empty_text == NO_KEY_FINDINGS_TEXT
+
+    def test_routine_info_findings_are_excluded(self):
+        # DISTRIBUTION alone (no outliers) produces only an INFO-severity
+        # "approximately symmetric" narrative — routine, not a key finding.
+        section = build_report_model(
+            tool_results={"distribution_analysis": DISTRIBUTION}
+        ).section(SECTION_KEY_FINDINGS)
+        assert section.groups == ()
+
+    def test_warning_finding_from_another_section_is_promoted(self):
+        section = build_report_model(
+            tool_results={"distribution_analysis": DISTRIBUTION, "outlier_detection": OUTLIERS}
+        ).section(SECTION_KEY_FINDINGS)
+        findings = section.group("ranked").findings
+        assert len(findings) == 1
+        assert findings[0].severity == SEVERITY_WARNING
+        assert findings[0].source == "outlier_detection"
+        # Evidence link: the same chart the Distributions section would show.
+        assert findings[0].chart is not None
+
+    def test_executed_investigation_becomes_a_finding(self):
+        investigations = [{
+            "hypothesis": "age might be skewed",
+            "tool_name": "distribution_analysis",
+            "tool_args": {},
+            "evidence": {"columns": []},
+            "verdict": "Confirmed: age is right-skewed",
+            "executed": True,
+        }]
+        section = build_report_model(
+            tool_results={}, investigations=investigations
+        ).section(SECTION_KEY_FINDINGS)
+        findings = section.group("ranked").findings
+        assert len(findings) == 1
+        assert findings[0].text == "Confirmed: age is right-skewed"
+        assert findings[0].severity == SEVERITY_WARNING
+        assert "age might be skewed" in findings[0].detail
+        assert findings[0].source == "investigation:distribution_analysis"
+
+    def test_unexecuted_investigation_is_low_confidence_info(self):
+        investigations = [{
+            "hypothesis": "salary might have outliers",
+            "tool_name": "outlier_detection",
+            "tool_args": {},
+            "evidence": None,
+            "verdict": None,
+            "executed": False,
+        }]
+        section = build_report_model(
+            tool_results={}, investigations=investigations
+        ).section(SECTION_KEY_FINDINGS)
+        findings = section.group("ranked").findings
+        assert len(findings) == 1
+        assert findings[0].severity == SEVERITY_INFO
+        assert findings[0].confidence < 1.0
+        assert "not executed" in findings[0].text.lower()
+
+    def test_ranked_by_severity_then_confidence(self):
+        investigations = [{
+            "hypothesis": "h1", "tool_name": "t1", "tool_args": {},
+            "evidence": {}, "verdict": "v1", "executed": True,
+        }]
+        section = build_report_model(
+            tool_results={"distribution_analysis": DISTRIBUTION, "outlier_detection": OUTLIERS},
+            investigations=investigations,
+        ).section(SECTION_KEY_FINDINGS)
+        findings = section.group("ranked").findings
+        # Both are WARNING severity; whichever sorts first must not have a
+        # lower confidence than the one behind it.
+        assert len(findings) == 2
+        assert findings[0].confidence >= findings[1].confidence
 
 
 class TestFeatureEngineeringSection:

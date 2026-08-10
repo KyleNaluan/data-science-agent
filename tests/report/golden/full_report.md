@@ -3,6 +3,31 @@
 **Source:** `tests/fixtures/feature_suggestion_data.csv`
 
 
+## Key Findings
+
+1. **[CRITICAL]** **b** is nearly identical to candidate target **a** (r=1.000) — check for label leakage before training
+
+2. **[CRITICAL]** **a** is nearly identical to candidate target **b** (r=1.000) — check for label leakage before training
+
+3. **[WARNING]** **user_id**: type assumed to be `identifier` (high-cardinality integer)
+
+4. **[WARNING]** **tiny_dataset**: dataset has only 40 rows; analysis proceeded with defaults
+
+5. **[WARNING]** **score**: 34.0% missing values — median imputation recommended
+
+6. **[WARNING]** **signup**: schema file specifies `datetime`, inference suggested `categorical` — used schema file hint
+
+7. **[WARNING]** **ambiguous_join_key**: proceeded with best join candidate (id↔user_id)
+
+8. **[WARNING]** **some_future_trigger**: assumed `default_value`
+
+9. **[WARNING]** **price** (n=20): Severe outlier presence detected — IQR method: 3 outlier(s), z-score method: 1 outlier(s) (methods disagree on count — both are reported).
+   - IQR outliers: 3 | Z-score outliers: 1
+   ![price outliers](charts/price_outliers.png)
+
+10. **[WARNING]** **a**, **b** are highly intercorrelated (max |r|=1.000) — consider dropping or combining before modeling
+
+
 ## Executive Summary
 
 The dataset is small but usable; two columns carry heavy skew.

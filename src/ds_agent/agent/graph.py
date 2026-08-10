@@ -714,6 +714,7 @@ def build_graph(
             metadata={"csv_path": state["csv_path"]},
             flagged_assumptions=state["flagged_assumptions"],
             executive_summary=state.get("executive_summary"),
+            investigations=state.get("investigations"),
         )
         return {"report_model": model, "report": render_report(model)}
 
