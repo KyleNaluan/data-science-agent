@@ -1,0 +1,27 @@
+<section class="section" id="{{ section.kind }}">
+  <h2>{{ section.title }}</h2>
+  {% if not section.columns %}
+    <p class="empty">{{ section.empty_text | md }}</p>
+  {% else %}
+    {% if section.lead %}<p>{{ section.lead | md }}</p>{% endif %}
+    {% for col in section.columns %}
+      <h3>{{ col.name }}</h3>
+      {% for finding in col.findings %}
+        <div class="finding">
+          <span class="severity {{ finding.severity }}">{{ finding.severity.upper() }}</span>
+          {{ finding.text | md }}
+          {% if finding.detail %}<div class="detail">{{ finding.detail | md }}</div>{% endif %}
+          {% if finding.chart %}
+            <div class="report-chart"><img src="{{ chart_url(run.id, finding.chart.path) }}" alt="{{ finding.chart.alt }}"></div>
+          {% endif %}
+        </div>
+      {% endfor %}
+      {% if col.top_value_counts %}
+        <p class="detail">
+          <strong>Value counts:</strong>
+          {% for value, count in col.top_value_counts.items() %}{{ value }} ({{ count }}){% if not loop.last %}, {% endif %}{% endfor %}
+        </p>
+      {% endif %}
+    {% endfor %}
+  {% endif %}
+</section>

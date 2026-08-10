@@ -1,0 +1,6 @@
+{% extends "base.html" %}
+{% block title %}{{ section.title }} - Report{% endblock %}
+{% block content %}
+  {% include "partials/section_nav.html" %}
+  {% include section_templates[section.kind] %}
+{% endblock %}

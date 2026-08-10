@@ -1,0 +1,20 @@
+<section class="section" id="{{ section.kind }}">
+  <h2>{{ section.title }}</h2>
+  {% set group = section.group("ranked") %}
+  {% if group and group.findings %}
+    <ol>
+      {% for finding in group.findings %}
+        <li class="finding">
+          <span class="severity {{ finding.severity }}">{{ finding.severity.upper() }}</span>
+          {{ finding.text | md }}
+          {% if finding.detail %}<div class="detail">{{ finding.detail | md }}</div>{% endif %}
+          {% if finding.chart %}
+            <div class="report-chart"><img src="{{ chart_url(run.id, finding.chart.path) }}" alt="{{ finding.chart.alt }}"></div>
+          {% endif %}
+        </li>
+      {% endfor %}
+    </ol>
+  {% else %}
+    <p class="empty">{{ section.empty_text | md }}</p>
+  {% endif %}
+</section>

@@ -1,0 +1,41 @@
+<section class="section" id="{{ section.kind }}">
+  <h2>{{ section.title }}</h2>
+  {% if section.matrix is none %}
+    <p class="empty">{{ section.empty_text | md }}</p>
+  {% else %}
+    {% if section.lead %}<p>{{ section.lead | md }}</p>{% endif %}
+
+    <h3>Notable relationships</h3>
+    {% set notable = section.group("notable_correlations") %}
+    {% if notable and notable.findings %}
+      <ul>
+        {% for f in notable.findings %}<li>{{ f.text | md }}</li>{% endfor %}
+      </ul>
+    {% else %}
+      <p class="empty">No strong correlations found (|r| &ge; 0.3).</p>
+    {% endif %}
+
+    {% for chart in section.charts %}
+      <div class="report-chart"><img src="{{ chart_url(run.id, chart.path) }}" alt="{{ chart.alt }}"></div>
+    {% endfor %}
+
+    <h3>Full correlation matrix</h3>
+    <div style="overflow-x:auto">
+      <table>
+        <thead>
+          <tr><th></th>{% for c in section.matrix.columns %}<th>{{ c }}</th>{% endfor %}</tr>
+        </thead>
+        <tbody>
+          {% for row in section.matrix.columns %}
+            <tr>
+              <th>{{ row }}</th>
+              {% for col in section.matrix.columns %}
+                <td>{{ "%.3f"|format(section.matrix.value(row, col)) }}</td>
+              {% endfor %}
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% endif %}
+</section>

@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block title %}Report - {{ dataset.filename if dataset else run.id }}{% endblock %}
+{% block content %}
+  <h1>EDA Report</h1>
+  <p class="muted">Source: <code>{{ report.source_path }}</code>
+    &middot; {{ report.row_count if report.row_count is not none else "?" }} rows
+    &times; {{ report.column_count if report.column_count is not none else "?" }} columns</p>
+
+  {% include "partials/section_nav.html" %}
+
+  {% for section in report.sections %}
+    {% include section_templates[section.kind] %}
+  {% endfor %}
+{% endblock %}

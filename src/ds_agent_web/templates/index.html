@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% block title %}Datasets - data-science-agent{% endblock %}
+{% block content %}
+  <h1>Datasets</h1>
+
+  <section>
+    <h2>Upload a CSV</h2>
+    <form id="upload-form" action="/datasets" method="post" enctype="multipart/form-data">
+      <label id="dropzone" class="dropzone" for="file-input">
+        <p>Drag and drop a CSV here, or click to browse.</p>
+        <input id="file-input" type="file" name="file" accept=".csv" required>
+      </label>
+      <noscript><button type="submit">Upload</button></noscript>
+    </form>
+  </section>
+
+  <section class="dataset-list">
+    <h2>Uploaded datasets</h2>
+    {% if datasets %}
+      <ul class="dataset-cards">
+        {% for dataset in datasets %}
+          {% include "partials/dataset_card.html" %}
+        {% endfor %}
+      </ul>
+    {% else %}
+      <p class="empty">No datasets uploaded yet.</p>
+    {% endif %}
+  </section>
+
+  <script src="/static/js/upload.js"></script>
+{% endblock %}

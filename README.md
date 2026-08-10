@@ -37,7 +37,7 @@ GROQ_API_KEY=...
 Run an analysis:
 
 ```bash
-ds-agent analyze path/to/data.csv
+ds-agent path/to/data.csv
 ```
 
 This writes `report.md`, a `charts/` directory of PNGs, and a `trace.jsonl` reasoning log to a timestamped output directory next to the CSV.
@@ -45,12 +45,12 @@ This writes `report.md`, a `charts/` directory of PNGs, and a `trace.jsonl` reas
 Useful flags:
 
 ```bash
-ds-agent analyze data.csv --output-dir ./out --provider anthropic
-ds-agent analyze data.csv --schema-file schema.json
-ds-agent analyze data.csv --extra-csv other.csv    # multi-CSV join with inferred join keys
-ds-agent analyze data.csv --missing-threshold 0.3  # override uncertainty threshold for this run
-ds-agent analyze data.csv --investigation-budget 3 # cap Phase B's follow-up tool calls (default 5)
-ds-agent analyze data.csv --provider groq --narrator-provider anthropic  # cheap investigator, better narrator
+ds-agent data.csv --output-dir ./out --provider anthropic
+ds-agent data.csv --schema-file schema.json
+ds-agent data.csv --extra-csv other.csv    # multi-CSV join with inferred join keys
+ds-agent data.csv --missing-threshold 0.3  # override uncertainty threshold for this run
+ds-agent data.csv --investigation-budget 3 # cap Phase B's follow-up tool calls (default 5)
+ds-agent data.csv --provider groq --narrator-provider anthropic  # cheap investigator, better narrator
 ```
 
 ### Running tests
@@ -62,6 +62,17 @@ pytest
 
 Integration tests use a fake LLM client (`src/ds_agent/llm/fake.py`) so they run deterministically with no API calls; tool-level tests run directly against fixture CSVs in `tests/fixtures/`.
 
+### Web UI
+
+A thin FastAPI + HTMX layer (`src/ds_agent_web/`) wraps the same engine: upload a CSV, trigger a run, watch live progress over SSE, read the sectioned report with inline charts, and answer an uncertainty checkpoint through a web form instead of a terminal prompt.
+
+```bash
+pip install -e ".[web]"
+uvicorn ds_agent_web.app:create_app --factory --host 127.0.0.1 --port 8000
+```
+
+See `docs/web-deployment.md` for provider wiring, the tailnet deployment shape, and known limitations.
+
 ## What this demonstrates technically
 
 - A LangGraph state machine (`ingest -> sweep -> investigate -> report_assembly -> deliver`) separating a deterministic tool sweep from a bounded LLM investigation loop (ADR-0003), so the model's turn is scoped to deciding what's worth a follow-up rather than sequencing a fixed checklist.
@@ -71,3 +82,4 @@ Integration tests use a fake LLM client (`src/ds_agent/llm/fake.py`) so they run
 - Chart generation with matplotlib (histograms, boxplots with outlier overlays, grouped boxplots comparing a numeric column across categories, correlation heatmaps) referenced via relative paths from a self-contained, portable report directory.
 - A test suite (~6,200 lines) covering tool-level unit tests against hand-verified fixtures, byte-stable golden report tests, and full pipeline integration tests, all run against fixture CSVs with no external API dependency.
 - Spec-driven development practice: concept doc to PRD to ADRs to per-issue tickets to implementation, with each commit corresponding to one tracked issue.
+- A web layer (`src/ds_agent_web/`) that wraps the engine instead of forking it: the same `ReportModel` and `build_graph` the CLI uses, `compiled.stream()` for live SSE progress, and a `WebHandler` implementing the same `CheckpointHandler` Protocol the CLI's terminal prompt does, so a checkpoint pauses a background thread and resumes on a web form's POST rather than blocking on `input()`.

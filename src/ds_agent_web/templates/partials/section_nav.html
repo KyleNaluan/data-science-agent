@@ -1,0 +1,6 @@
+<nav class="section-nav">
+  <a href="/runs/{{ run.id }}/report"><strong>Full report</strong></a>
+  {% for s in report.sections %}
+    <a href="/runs/{{ run.id }}/report/{{ s.kind }}">{{ s.title }}</a>
+  {% endfor %}
+</nav>
