@@ -59,6 +59,8 @@ The dataset is small but usable; two columns carry heavy skew.
 
 ## Distributions
 
+3 numeric column(s) profiled; 1 with detected outliers.
+
 ### price
 
 **price** (n=20) is strongly right-skewed with heavy tails (leptokurtic).
@@ -98,6 +100,8 @@ The dataset is small but usable; two columns carry heavy skew.
 
 ## Categorical Profile
 
+1 categorical column(s) profiled.
+
 ### category
 
 **category** (n=20) has 20 level(s); **cat_01** dominates at 5.0% (imbalance ratio 1.0x); 0 rare level(s) (<1% share); distribution is well-balanced (entropy=1.00).
@@ -112,6 +116,8 @@ _No datetime columns found for temporal analysis._
 
 
 ## Correlations
+
+3 notable correlation(s) found (|r| ≥ 0.3).
 
 ### Notable Relationships
 
@@ -135,6 +141,8 @@ _No valid numeric/categorical pairs found for group comparison._
 
 
 ## Feature Engineering Recommendations
+
+5 suggestion(s) (2 high, 3 medium priority).
 
 ### High Priority
 

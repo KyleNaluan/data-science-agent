@@ -286,6 +286,7 @@ def _distributions_section(
     return SectionBody(
         kind=SECTION_DISTRIBUTIONS,
         title="Distributions",
+        lead=_distributions_lead(dist_data, outlier_data),
         empty_text=NO_NUMERIC_COLUMNS_TEXT,
         columns=columns,
     )
@@ -320,6 +321,7 @@ def _categorical_profile_section(cat_data: dict | None) -> SectionBody:
     return SectionBody(
         kind=SECTION_CATEGORICAL_PROFILE,
         title="Categorical Profile",
+        lead=_categorical_profile_lead(cat_data),
         empty_text=NO_CATEGORICAL_COLUMNS_TEXT,
         columns=columns,
     )
@@ -345,6 +347,7 @@ def _correlations_section(corr_data: dict | None) -> SectionBody:
     return SectionBody(
         kind=SECTION_CORRELATIONS,
         title="Correlations",
+        lead=_correlations_lead(corr_data),
         groups=(FindingGroup(key=GROUP_NOTABLE_CORRELATIONS, findings=notable),),
         charts=(ChartRef(path=chart_path("correlation_heatmap"), alt="Correlation Heatmap"),),
         matrix=CorrelationMatrix(
@@ -377,6 +380,7 @@ def _feature_engineering_section(feat_data: dict | None) -> SectionBody:
     return SectionBody(
         kind=SECTION_FEATURE_ENGINEERING,
         title="Feature Engineering Recommendations",
+        lead=_feature_engineering_lead(feat_data),
         empty_text=NO_SUGGESTIONS_TEXT,
         groups=tuple(g for g in groups if g.findings),
     )
@@ -405,6 +409,7 @@ def _temporal_profile_section(temporal_data: dict | None) -> SectionBody:
     return SectionBody(
         kind=SECTION_TEMPORAL_PROFILE,
         title="Temporal Profile",
+        lead=_temporal_profile_lead(temporal_data),
         empty_text=NO_DATETIME_COLUMNS_TEXT,
         columns=columns,
     )
@@ -444,6 +449,7 @@ def _group_comparisons_section(group_data: dict | None) -> SectionBody:
     return SectionBody(
         kind=SECTION_GROUP_COMPARISONS,
         title="Group Comparisons",
+        lead=_group_comparisons_lead(group_data),
         empty_text=NO_GROUP_COMPARISONS_TEXT,
         columns=columns,
     )
@@ -486,6 +492,69 @@ def _model_readiness_section(readiness_data: dict | None) -> SectionBody:
         empty_text=NO_READINESS_SIGNAL_TEXT,
         groups=tuple(g for g in groups if g.findings),
     )
+
+
+# ---------------------------------------------------------------------------
+# Deterministic section leads (issue D4)
+#
+# Every "narratable" section always gets one of these, computed purely from
+# its own tool output -- no LLM involved. The graph (report_assembly,
+# agent/graph.py) may replace it with an LLM-authored narrative from a
+# configured narrator client; when no narrator is configured, or the call
+# fails, this is what the reader sees. Each one is a synthesis (a count, a
+# highlight), not a restatement of the per-item findings that render right
+# underneath it -- the same job model_readiness's own `summary` (issue #32)
+# already did, generalised to the other narratable sections.
+# ---------------------------------------------------------------------------
+
+def _distributions_lead(dist_data: dict, outlier_data: dict | None) -> str:
+    n = len(dist_data.get("columns", []))
+    outlier_cols = [
+        col for col in (outlier_data or {}).get("columns", [])
+        if col["iqr_method"]["outlier_count"] or col["zscore_method"]["outlier_count"]
+    ]
+    if outlier_cols:
+        return f"{n} numeric column(s) profiled; {len(outlier_cols)} with detected outliers."
+    return f"{n} numeric column(s) profiled."
+
+
+def _categorical_profile_lead(cat_data: dict) -> str:
+    cols = cat_data.get("columns", [])
+    n_rare = sum(1 for c in cols if c.get("rare_level_count"))
+    if n_rare:
+        return f"{len(cols)} categorical column(s) profiled; {n_rare} with rare or imbalanced levels."
+    return f"{len(cols)} categorical column(s) profiled."
+
+
+def _temporal_profile_lead(temporal_data: dict) -> str:
+    cols = temporal_data.get("columns", [])
+    n_gaps = sum(1 for c in cols if c.get("gap_count"))
+    if n_gaps:
+        return f"{len(cols)} datetime column(s) profiled; {n_gaps} with detected gaps."
+    return f"{len(cols)} datetime column(s) profiled."
+
+
+def _correlations_lead(corr_data: dict) -> str:
+    n = len(corr_data.get("narrative_pairs", []))
+    if n:
+        return f"{n} notable correlation(s) found (|r| ≥ 0.3)."
+    return "No pairwise correlation exceeded the notability threshold (|r| ≥ 0.3)."
+
+
+def _group_comparisons_lead(group_data: dict) -> str:
+    n = len(group_data.get("comparisons", []))
+    return f"{n} group comparison(s) found."
+
+
+def _feature_engineering_lead(feat_data: dict) -> str:
+    suggestions = feat_data.get("suggestions", [])
+    by_priority = {
+        p: sum(1 for s in suggestions if s.get("priority") == p) for p in FEATURE_PRIORITIES
+    }
+    parts = ", ".join(f"{by_priority[p]} {p}" for p in FEATURE_PRIORITIES if by_priority[p])
+    if parts:
+        return f"{len(suggestions)} suggestion(s) ({parts} priority)."
+    return f"{len(suggestions)} suggestion(s)."
 
 
 # ---------------------------------------------------------------------------

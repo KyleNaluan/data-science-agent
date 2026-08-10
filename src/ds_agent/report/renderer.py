@@ -170,6 +170,9 @@ def _render_columns_as_findings(section: SectionBody) -> str:
         return section.empty_text
 
     lines: list[str] = []
+    if section.lead:
+        lines.append(section.lead)
+        lines.append("")
     for col in section.columns:
         lines.extend(_render_column_findings(col))
     return "\n".join(lines)
@@ -197,6 +200,9 @@ def _render_categorical_profile(section: SectionBody, model: ReportModel) -> str
         return section.empty_text
 
     lines: list[str] = []
+    if section.lead:
+        lines.append(section.lead)
+        lines.append("")
     for col in section.columns:
         lines.extend(_render_column_findings(col))
         if col.top_value_counts:
@@ -241,7 +247,11 @@ def _render_correlations(section: SectionBody, model: ReportModel) -> str:
     if section.matrix is None:
         return section.empty_text
 
-    lines = ["### Notable Relationships\n"]
+    lines: list[str] = []
+    if section.lead:
+        lines.append(section.lead)
+        lines.append("")
+    lines.append("### Notable Relationships\n")
     notable = section.group(GROUP_NOTABLE_CORRELATIONS)
     if notable and notable.findings:
         lines.extend(f"- {finding.text}" for finding in notable.findings)
@@ -268,6 +278,9 @@ def _render_feature_engineering(section: SectionBody, model: ReportModel) -> str
         return section.empty_text
 
     lines: list[str] = []
+    if section.lead:
+        lines.append(section.lead)
+        lines.append("")
     for priority in FEATURE_PRIORITIES:
         group = section.group(priority)
         if not group or not group.findings:

@@ -79,6 +79,7 @@ def run_agent(
     investigation_budget: int | None = None,
     schema_hints: dict[str, str] | None = None,
     extra_csv_paths: list[str] | None = None,
+    narrator_client: LLMClient | None = None,
 ) -> dict:
     """
     Run the agent pipeline end-to-end and return the final graph state.
@@ -102,6 +103,9 @@ def run_agent(
     investigation_budget overrides Phase B's follow-up tool-call ceiling (issue D2).
     schema_hints: pre-parsed column→type mapping from a schema file (issue #7).
     extra_csv_paths: additional CSV paths to join with primary (issue #8).
+    narrator_client: LLMClient used for per-section narrative synthesis
+      (issue D4). None (the default) disables narration -- every section
+      keeps its deterministic lead and no extra LLM calls are made.
     """
     thresholds = load_thresholds(
         **{
@@ -118,6 +122,7 @@ def run_agent(
         interactive=interactive,
         thresholds=thresholds,
         schema_hints=schema_hints,
+        narrator_client=narrator_client,
     )
     initial_state = {
         "csv_path": csv_path,

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import dataclasses
 import json
 from pathlib import Path
 from typing import Any
@@ -10,7 +11,18 @@ from langgraph.graph import END, StateGraph
 from ..config import ThresholdConfig, load_thresholds
 from ..llm.base import LLMClient
 from ..report.builder import build_report_model
-from ..report.model import chart_filename
+from ..report.model import (
+    SECTION_CATEGORICAL_PROFILE,
+    SECTION_CORRELATIONS,
+    SECTION_DISTRIBUTIONS,
+    SECTION_FEATURE_ENGINEERING,
+    SECTION_GROUP_COMPARISONS,
+    SECTION_MODEL_READINESS,
+    SECTION_TEMPORAL_PROFILE,
+    ReportModel,
+    SectionBody,
+    chart_filename,
+)
 from ..report.renderer import render_report
 from ..tools.base import Tool
 from ..tools.join_key import JoinKeyInferenceTool
@@ -22,6 +34,49 @@ from ..uncertainty import (
     is_interactive,
 )
 from .state import AgentState
+
+# Issue D4: sections with a per-section narrative worth writing. Excludes
+# Key Findings (derived from these, not a source itself), Executive Summary
+# (already Phase B's own synthesis), and Data Quality Scorecard (tabular).
+_NARRATABLE_SECTIONS = frozenset({
+    SECTION_DISTRIBUTIONS,
+    SECTION_CATEGORICAL_PROFILE,
+    SECTION_TEMPORAL_PROFILE,
+    SECTION_CORRELATIONS,
+    SECTION_GROUP_COMPARISONS,
+    SECTION_FEATURE_ENGINEERING,
+    SECTION_MODEL_READINESS,
+})
+
+_NARRATIVE_TOOL_NAME = "write_section_narrative"
+_NARRATIVE_TOOL_DEF = {
+    "name": _NARRATIVE_TOOL_NAME,
+    "description": (
+        "Write a short narrative (2-4 sentences) synthesizing this report "
+        "section's aggregate findings for a human reader."
+    ),
+    "input_schema": {
+        "type": "object",
+        "properties": {
+            "narrative": {
+                "type": "string",
+                "description": "The narrative paragraph, 2-4 sentences.",
+            },
+        },
+        "required": ["narrative"],
+    },
+}
+
+_NARRATIVE_SYSTEM_PROMPT = """\
+You are writing the opening narrative for one section of a data-analysis \
+report. Its aggregate findings are in the message below; the detailed \
+per-item findings render underneath your narrative, so synthesize what they \
+mean together rather than restating them one by one.
+IMPORTANT: You must never request or reference individual rows of data.
+
+Respond ONLY by calling the write_section_narrative tool with a 2-4 \
+sentence narrative for a non-technical stakeholder.
+"""
 
 # Phase B (ADR-0003, issue D2): the LLM investigates what the sweep found,
 # under a bounded follow-up-call budget, stating a hypothesis before each
@@ -243,6 +298,81 @@ def _evaluate_uncertainty(
 
 
 # ---------------------------------------------------------------------------
+# Per-section narrative (issue D4)
+#
+# Off by default: narration only fires when a caller explicitly configures a
+# narrator client (build_graph(narrator_client=...), D5 formalizes this into
+# a per-role client map). report.builder already gives every narratable
+# section a deterministic lead computed from its own tool output with no LLM
+# involved; this replaces it with a bounded, structured-output call when
+# available and falls back to that deterministic lead on any failure.
+# ---------------------------------------------------------------------------
+
+def _section_payload(section: SectionBody) -> dict:
+    """The aggregate-only data a narrator sees for one section — the same
+    Finding.text/detail strings the reader sees, never raw tool output or a
+    row (ADR-0002 holds transitively: these are already tool projections)."""
+    return {
+        "title": section.title,
+        "lead": section.lead,
+        "columns": [
+            {
+                "name": col.name,
+                "findings": [{"text": f.text, "detail": f.detail} for f in col.findings],
+            }
+            for col in section.columns
+        ],
+        "groups": [
+            {
+                "key": group.key,
+                "findings": [{"text": f.text, "detail": f.detail} for f in group.findings],
+            }
+            for group in section.groups
+        ],
+    }
+
+
+def _narrate_section(narrator: LLMClient, section: SectionBody) -> str | None:
+    """One bounded structured-output call for this section's narrative.
+    Returns None on any failure — the caller keeps the deterministic lead
+    report.builder already computed.
+    """
+    payload = _section_payload(section)
+    try:
+        response = narrator.complete(
+            system=_NARRATIVE_SYSTEM_PROMPT,
+            messages=[{"role": "user", "content": json.dumps(payload, default=str)}],
+            tools=[_NARRATIVE_TOOL_DEF],
+        )
+    except Exception:
+        return None
+
+    for block in _extract_tool_use_blocks(response):
+        if block.get("name") != _NARRATIVE_TOOL_NAME:
+            continue
+        narrative = (block.get("input") or {}).get("narrative")
+        if isinstance(narrative, str) and narrative.strip():
+            return narrative.strip()
+    return None
+
+
+def _apply_section_narratives(narrator: LLMClient | None, model: ReportModel) -> ReportModel:
+    if narrator is None:
+        return model
+
+    new_sections = []
+    for section in model.sections:
+        has_content = section.columns or section.groups
+        if section.kind in _NARRATABLE_SECTIONS and has_content:
+            narrative = _narrate_section(narrator, section)
+            if narrative:
+                section = dataclasses.replace(section, lead=narrative)
+        new_sections.append(section)
+
+    return dataclasses.replace(model, sections=tuple(new_sections))
+
+
+# ---------------------------------------------------------------------------
 # Chart generation helpers (called from the deliver node)
 # ---------------------------------------------------------------------------
 
@@ -425,6 +555,7 @@ def build_graph(
     interactive: bool | None = None,
     thresholds: ThresholdConfig | None = None,
     schema_hints: dict[str, str] | None = None,
+    narrator_client: LLMClient | None = None,
 ) -> Any:
     """
     Build and compile the LangGraph state machine.
@@ -451,6 +582,15 @@ def build_graph(
 
     schema_hints: pre-parsed column→type mapping from an optional schema file.
       None → no schema hints applied.
+
+    narrator_client: LLMClient used for per-section narrative synthesis
+      (issue D4). None (the default) disables narration entirely -- every
+      narratable section keeps the deterministic lead report.builder always
+      computes, and report_assembly makes zero extra LLM calls. Narration is
+      opt-in rather than reusing llm_client automatically: a caller who only
+      configured one client for investigation should not silently pay for N
+      more calls per run. D5's per-role client map is what makes "reuse the
+      same client for both roles" a one-line, deliberate choice.
     """
     tool_map: dict[str, Tool] = {t.name: t for t in tools}
     tool_defs = [t.to_anthropic_def() for t in tools]
@@ -716,6 +856,10 @@ def build_graph(
             executive_summary=state.get("executive_summary"),
             investigations=state.get("investigations"),
         )
+        # Issue D4: replaces each narratable section's deterministic lead
+        # with an LLM-authored one when a narrator is configured; a no-op
+        # (and zero extra LLM calls) when it is not.
+        model = _apply_section_narratives(narrator_client, model)
         return {"report_model": model, "report": render_report(model)}
 
     def deliver(state: AgentState) -> dict:

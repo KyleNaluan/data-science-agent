@@ -15,6 +15,7 @@
 - Chart files go in a `charts/` subdirectory of output_dir; reference them in the report via relative markdown image links
 - Datetime-looking string columns are parsed into real `datetime64` values at CSV ingest (`schema_inference.parse_datetime_columns`, called from `agent/graph.py`'s `ingest()`), not just labeled by a heuristic downstream — `temporal_profile` relies on native dtype rather than re-parsing strings
 - Effect-size statistics (Cliff's delta, eta squared) live in `tools/effect_size.py`, shared by `group_comparison` and `model_readiness` — new effect-size needs go there, not hand-derived inline in a tool
+- Every narratable `SectionBody` (issue D4: Distributions, Categorical Profile, Temporal Profile, Correlations, Group Comparisons, Feature Engineering, Model Readiness) always gets a deterministic `lead`, computed purely from its own tool output in `report/builder.py` — no LLM involved, always present. `agent/graph.py`'s `report_assembly` may replace it with an LLM-authored narrative via `narrator_client` (`build_graph`/`run_agent`); `narrator_client` defaults to `None` (narration off, zero extra LLM calls) rather than reusing the investigation client automatically — see D5 for the per-role default
 
 ## Issue implementation workflow
 
