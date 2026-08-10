@@ -27,6 +27,10 @@ _Avoid_: using "checkpoint" for the non-interactive case — that's a flagged as
 The structured form of a report — sections, column profiles, findings and chart references — that the graph populates and that every presentation of the report is rendered from. Markdown is one view of it; the web layer is another. A statement the report makes exists as a `Finding` in the model first and as text second.
 _Avoid_: treating `report.md` as the report, or reading a report back by parsing markdown
 
+**Checkpoint handler**:
+How a particular run answers an uncertainty trigger — asking a person at a terminal, applying the documented default unattended, or (later) persisting the question for a web client to answer. Whether a trigger fires is a property of the data; how it is answered is a property of the run, and the handler is where that second decision lives.
+_Avoid_: treating "interactive or not" as the full space of answers — that is two handlers, not the concept
+
 **Flagged assumption**:
 The default decision the agent makes when an uncertainty trigger fires during a non-interactive run. The agent proceeds using this default and records it in the report's data-quality/uncertainty section for later human review, rather than pausing.
 _Avoid_: silent default, auto-resolution
