@@ -311,23 +311,26 @@ def build_graph(
         tool_result_messages: list[dict] = []
         step_base = len(state["trace_entries"])
 
-        # Inferred column types, carrying any correction uncertainty_check
-        # already applied. Downstream analyses route on these instead of
-        # re-deriving a column set from pandas dtypes, which is what gave
-        # identifiers histograms and 0/1 flags transform advice (issue #17).
-        # None until schema_inference has run, which keeps the fallback
-        # dtype behaviour for a graph whose first tool call is something else.
-        schema = state["tool_results"].get("schema_inference")
-        column_types = (
-            {col["name"]: col["inferred_type"] for col in schema.get("columns", [])}
-            if schema
-            else None
-        )
-
         for i, block in enumerate(tool_use_blocks):
             tool_name = block["name"]
             tool_args = block.get("input") or {}
             tool_id = block["id"]
+
+            # Inferred column types, carrying any correction uncertainty_check
+            # already applied. Downstream analyses route on these instead of
+            # re-deriving a column set from pandas dtypes, which is what gave
+            # identifiers histograms and 0/1 flags transform advice (issue #17).
+            # Derived from new_tool_results (seeded from state and updated as
+            # each block runs) so a schema_inference earlier in this same batch
+            # is visible to analysis tools later in the batch — parallel
+            # tool_use blocks are on by default. None until schema_inference
+            # has run at all, which keeps the fallback dtype behaviour.
+            schema = new_tool_results.get("schema_inference")
+            column_types = (
+                {col["name"]: col["inferred_type"] for col in schema.get("columns", [])}
+                if schema
+                else None
+            )
 
             tool = tool_map.get(tool_name)
             if tool is None:

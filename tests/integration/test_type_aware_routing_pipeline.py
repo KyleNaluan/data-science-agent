@@ -115,6 +115,58 @@ class TestCheckpointCorrectionsWin:
         assert "customer_id" not in _distribution_columns(tmp_path)
 
 
+_SAME_TURN_RESPONSES = [
+    {
+        "role": "assistant",
+        "content": [
+            {"type": "text", "text": "Inferring the schema and profiling in one turn."},
+            {"type": "tool_use", "id": "tu_001", "name": "schema_inference", "input": {}},
+            {"type": "tool_use", "id": "tu_002", "name": "distribution_analysis", "input": {}},
+        ],
+    },
+    {
+        "role": "assistant",
+        "content": [{"type": "text", "text": "Analysis complete."}],
+    },
+]
+
+
+class TestSameTurnSchemaRouting:
+    """schema_inference and an analysis tool emitted as sibling tool_use blocks
+    in a single assistant turn — parallel tool calls are on by default. The
+    analysis tool must still see the schema produced earlier in the same batch,
+    not fall back to dtype routing.
+    """
+
+    def test_identifier_excluded_when_schema_runs_same_turn(self, tmp_path):
+        run_agent(
+            csv_path=AMBIGUOUS_CSV,
+            output_dir=str(tmp_path),
+            llm_client=FakeLLMClient(responses=list(_SAME_TURN_RESPONSES)),
+            interactive=False,
+        )
+        profiled = _distribution_columns(tmp_path)
+        assert "customer_id" not in profiled
+        assert "product_id" not in profiled
+        assert "revenue" in profiled
+
+    def test_flag_excluded_when_schema_runs_same_turn(self, tmp_path):
+        csv = tmp_path / "orders.csv"
+        pd.DataFrame({
+            "returned": [0, 1] * 60,
+            "order_value": [round(10 + i * 1.7, 2) for i in range(120)],
+        }).to_csv(csv, index=False)
+
+        out = tmp_path / "run"
+        run_agent(
+            csv_path=str(csv),
+            output_dir=str(out),
+            llm_client=FakeLLMClient(responses=list(_SAME_TURN_RESPONSES)),
+            interactive=False,
+        )
+        assert "returned" not in _distribution_columns(out)
+
+
 class TestFlagColumnEndToEnd:
     def test_boolean_flag_is_typed_and_excluded(self, tmp_path):
         """The `returned`-flag case from the audit, end to end."""
