@@ -20,6 +20,7 @@ from .tools.distribution import DistributionTool
 from .tools.feature_suggestion import FeatureSuggestionTool
 from .tools.group_comparison import GroupComparisonTool
 from .tools.missing_value import MissingValueTool
+from .tools.model_readiness import ModelReadinessTool
 from .tools.outlier import OutlierTool
 from .tools.schema_file_parser import parse_schema_file
 from .tools.schema_inference import SchemaInferenceTool
@@ -37,6 +38,7 @@ _DEFAULT_TOOLS = [
     TemporalProfileTool(),
     GroupComparisonTool(),
     FeatureSuggestionTool(),
+    ModelReadinessTool(),
 ]
 
 

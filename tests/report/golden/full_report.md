@@ -125,4 +125,23 @@ _No valid numeric/categorical pairs found for group comparison._
 
 ## Model Readiness
 
-_Not yet analyzed in this run._
+3 target candidate(s), 2 leakage suspect(s), 1 multicollinearity cluster(s), 0 cardinality risk(s), 0 class imbalance flag(s). Complete-case retention: 100.0% (20/20 rows survive listwise deletion).
+
+### Target Candidates
+
+- **price** — possible regression target (high variance, CV=1.98)
+  - Coefficient of variation: 1.98
+- **a** — possible regression target (high variance, CV=0.56)
+  - Coefficient of variation: 0.56
+- **b** — possible regression target (high variance, CV=0.54)
+  - Coefficient of variation: 0.54
+
+### Leakage Suspects
+
+- **b** is nearly identical to candidate target **a** (r=1.000) — check for label leakage before training
+- **a** is nearly identical to candidate target **b** (r=1.000) — check for label leakage before training
+
+### Multicollinearity Clusters
+
+- **a**, **b** are highly intercorrelated (max |r|=1.000) — consider dropping or combining before modeling
+

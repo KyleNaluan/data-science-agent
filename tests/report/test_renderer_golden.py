@@ -26,6 +26,7 @@ from ds_agent.tools.distribution import DistributionTool
 from ds_agent.tools.feature_suggestion import FeatureSuggestionTool
 from ds_agent.tools.group_comparison import GroupComparisonTool
 from ds_agent.tools.missing_value import MissingValueTool
+from ds_agent.tools.model_readiness import ModelReadinessTool
 from ds_agent.tools.outlier import OutlierTool
 from ds_agent.tools.schema_inference import SchemaInferenceTool
 from ds_agent.tools.temporal_profile import TemporalProfileTool
@@ -93,6 +94,7 @@ def _full_tool_results(df: pd.DataFrame) -> dict:
         "temporal_profile": TemporalProfileTool().run(df, column_types=column_types),
         "group_comparison": GroupComparisonTool().run(df, column_types=column_types),
         "feature_suggestion": FeatureSuggestionTool().run(df, column_types=column_types),
+        "model_readiness": ModelReadinessTool().run(df, column_types=column_types),
     }
 
 

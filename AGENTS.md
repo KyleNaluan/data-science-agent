@@ -6,14 +6,15 @@
 - LLM client is always injected (never constructed inside the graph) — this is the test seam
 - Integration tests use FakeLLMClient only, no real API calls
 - Internal message format is Anthropic-style (tool_use / tool_result blocks)
-- All 5 report sections (Executive Summary, Data Quality Scorecard, Distributions, Correlations, Feature Engineering Recommendations) must always be present in output
+- All 9 report sections (Executive Summary, Data Quality Scorecard, Distributions, Categorical Profile, Temporal Profile, Correlations, Group Comparisons, Feature Engineering Recommendations, Model Readiness) must always be present in output, in that order. Section order is defined once, in `build_report_model` (`report/builder.py`)
 - The LLM system prompt in `agent/graph.py` is **auto-generated** from the `tools` list passed to `build_graph` via `_build_system_prompt(tools)`. Do not hard-code tool names in the prompt string. When adding a new Tool, register it in `_DEFAULT_TOOLS` in `cli.py` — the prompt sequence updates automatically.
 - New tools go in `src/ds_agent/tools/` following the Tool ABC in `tools/base.py`
 - New graph nodes get wired into `agent/graph.py` via `build_graph()`
 - The report is a `ReportModel` (`report/model.py`); markdown is one view of it. Section population goes in `report/builder.py`, which is the only place that knows tool-output dict shapes. `report/renderer.py` is a pure function of the model — never give it a tool dict, pandas, or the filesystem
 - The uncertainty mechanism (`uncertainty.py`) is generic, keyed by trigger type + documented default — new uncertainty triggers plug into it rather than inventing their own pause/flag logic. How a trigger gets answered is a `CheckpointHandler`; new answering modes are new handlers, never new branches inside `handle_uncertainty`
 - Chart files go in a `charts/` subdirectory of output_dir; reference them in the report via relative markdown image links
-- Datetime-looking string columns are parsed into real `datetime64` values at CSV ingest (`schema_inference.parse_datetime_columns`, called from `agent/graph.py`'s `ingest()`), not just labeled by a heuristic downstream — a future tool that needs date arithmetic (e.g. a `temporal_profile`) can rely on native dtype rather than re-parsing strings
+- Datetime-looking string columns are parsed into real `datetime64` values at CSV ingest (`schema_inference.parse_datetime_columns`, called from `agent/graph.py`'s `ingest()`), not just labeled by a heuristic downstream — `temporal_profile` relies on native dtype rather than re-parsing strings
+- Effect-size statistics (Cliff's delta, eta squared) live in `tools/effect_size.py`, shared by `group_comparison` and `model_readiness` — new effect-size needs go there, not hand-derived inline in a tool
 
 ## Issue implementation workflow
 

@@ -126,4 +126,14 @@ _No valid numeric/categorical pairs found for group comparison._
 
 ## Model Readiness
 
-_Not yet analyzed in this run._
+3 target candidate(s), 0 leakage suspect(s), 0 multicollinearity cluster(s), 0 cardinality risk(s), 0 class imbalance flag(s). Complete-case retention: 5.0% (1/20 rows survive listwise deletion).
+
+### Target Candidates
+
+- **id** — possible regression target (high variance, CV=0.56)
+  - Coefficient of variation: 0.56
+- **age** — possible regression target (high variance, CV=0.11)
+  - Coefficient of variation: 0.11
+- **salary** — possible regression target (high variance, CV=0.06)
+  - Coefficient of variation: 0.06
+

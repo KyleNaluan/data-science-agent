@@ -17,6 +17,7 @@ from ds_agent.tools.correlation import CorrelationTool
 from ds_agent.tools.distribution import DistributionTool
 from ds_agent.tools.feature_suggestion import FeatureSuggestionTool
 from ds_agent.tools.group_comparison import GroupComparisonTool
+from ds_agent.tools.model_readiness import ModelReadinessTool
 from ds_agent.tools.outlier import OutlierTool
 from ds_agent.tools.schema_inference import infer_schema
 from ds_agent.tools.temporal_profile import TemporalProfileTool
@@ -162,6 +163,11 @@ class TestToolsHonourTypes:
         result = GroupComparisonTool().run(flag_and_id_df, column_types=types)
         numeric_used = {c["numeric"] for c in result["comparisons"]}
         assert "order_id" not in numeric_used
+
+    def test_model_readiness_treats_identifier_as_neither_target_type(self, flag_and_id_df, types):
+        result = ModelReadinessTool().run(flag_and_id_df, column_types=types)
+        candidate_columns = {t["column"] for t in result["target_candidates"]}
+        assert "order_id" not in candidate_columns
 
     def test_temporal_profile_only_analyses_datetime_columns(self):
         df = pd.DataFrame({

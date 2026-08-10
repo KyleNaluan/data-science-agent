@@ -83,4 +83,12 @@ _Not enough numeric columns for correlation analysis._
 
 ## Model Readiness
 
-_Not yet analyzed in this run._
+2 target candidate(s), 0 leakage suspect(s), 0 multicollinearity cluster(s), 0 cardinality risk(s), 0 class imbalance flag(s). Complete-case retention: 100.0% (500/500 rows survive listwise deletion).
+
+### Target Candidates
+
+- **region** — possible classification target (4 levels)
+  - Unique levels: 4
+- **revenue** — possible regression target (high variance, CV=0.59)
+  - Coefficient of variation: 0.59
+
