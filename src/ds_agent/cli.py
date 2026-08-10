@@ -22,6 +22,7 @@ from .tools.missing_value import MissingValueTool
 from .tools.outlier import OutlierTool
 from .tools.schema_file_parser import parse_schema_file
 from .tools.schema_inference import SchemaInferenceTool
+from .tools.temporal_profile import TemporalProfileTool
 
 app = typer.Typer(help="Data science agent -- EDA + report generation.")
 
@@ -32,6 +33,7 @@ _DEFAULT_TOOLS = [
     OutlierTool(),
     CorrelationTool(),
     CategoricalProfileTool(),
+    TemporalProfileTool(),
     FeatureSuggestionTool(),
 ]
 

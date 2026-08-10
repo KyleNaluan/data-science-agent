@@ -27,6 +27,7 @@ from ds_agent.tools.feature_suggestion import FeatureSuggestionTool
 from ds_agent.tools.missing_value import MissingValueTool
 from ds_agent.tools.outlier import OutlierTool
 from ds_agent.tools.schema_inference import SchemaInferenceTool
+from ds_agent.tools.temporal_profile import TemporalProfileTool
 
 FIXTURES_DIR = Path(__file__).parent.parent / "fixtures"
 GOLDEN_DIR = Path(__file__).parent / "golden"
@@ -88,6 +89,7 @@ def _full_tool_results(df: pd.DataFrame) -> dict:
         "outlier_detection": OutlierTool().run(df, column_types=column_types),
         "correlation_analysis": CorrelationTool().run(df, column_types=column_types),
         "categorical_profile": CategoricalProfileTool().run(df, column_types=column_types),
+        "temporal_profile": TemporalProfileTool().run(df, column_types=column_types),
         "feature_suggestion": FeatureSuggestionTool().run(df, column_types=column_types),
     }
 

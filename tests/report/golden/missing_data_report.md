@@ -93,7 +93,8 @@ _Not yet analyzed in this run._
 
 ## Temporal Profile
 
-_Not yet analyzed in this run._
+_No datetime columns found for temporal analysis._
+
 
 ## Correlations
 

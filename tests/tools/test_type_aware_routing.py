@@ -18,6 +18,7 @@ from ds_agent.tools.distribution import DistributionTool
 from ds_agent.tools.feature_suggestion import FeatureSuggestionTool
 from ds_agent.tools.outlier import OutlierTool
 from ds_agent.tools.schema_inference import infer_schema
+from ds_agent.tools.temporal_profile import TemporalProfileTool
 
 
 def _types(df: pd.DataFrame) -> dict[str, str]:
@@ -155,6 +156,17 @@ class TestToolsHonourTypes:
     def test_categorical_profile_skips_ids_flags_and_measurements(self, flag_and_id_df, types):
         result = CategoricalProfileTool().run(flag_and_id_df, column_types=types)
         assert {c["column"] for c in result["columns"]} == {"region"}
+
+    def test_temporal_profile_only_analyses_datetime_columns(self):
+        df = pd.DataFrame({
+            "order_date": pd.date_range("2024-01-01", periods=30, freq="D"),
+            "amount": range(30),
+            "region": ["a", "b"] * 15,
+        })
+        types = _types(df)
+        assert types["order_date"] == "datetime"
+        result = TemporalProfileTool().run(df, column_types=types)
+        assert {c["column"] for c in result["columns"]} == {"order_date"}
 
 
 class TestBackwardCompatibility:

@@ -6,7 +6,7 @@ tool changing a key name is a one-file change here rather than a change in
 every renderer.
 
 Sections are always emitted, even when the tool behind them never ran — the
-report's five-section invariant (CLAUDE.md) is a property of the model, not of
+report's fixed section list (CLAUDE.md) is a property of the model, not of
 any one view. A section that has nothing to say carries `empty_text` saying
 which kind of nothing it is: the analysis did not run, or it ran and found
 nothing.
