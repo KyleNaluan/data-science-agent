@@ -1,268 +1,190 @@
+"""Markdown view over a `ReportModel`.
+
+Every function here is a pure function of the model — no tool-output dicts, no
+pandas, no filesystem. The wording, headings and table layout a reader sees are
+decided here and nowhere else, which is what lets a second view (the web
+templates) present the same report differently without forking the content.
+"""
+
 from __future__ import annotations
 
-import re
+from .model import (
+    FEATURE_PRIORITIES,
+    GROUP_FLAGGED_ASSUMPTIONS,
+    GROUP_FLAGGED_COLUMNS,
+    GROUP_NOTABLE_CORRELATIONS,
+    PLACEHOLDER,
+    SECTION_CORRELATIONS,
+    SECTION_DISTRIBUTIONS,
+    SECTION_EXECUTIVE_SUMMARY,
+    SECTION_FEATURE_ENGINEERING,
+    SECTION_SCORECARD,
+    ColumnProfile,
+    ReportModel,
+    SectionBody,
+)
 
-PLACEHOLDER = "_Not yet analyzed in this run._"
 _PLACEHOLDER = PLACEHOLDER  # kept for internal use
 
+NO_CORRELATIONS_TEXT = "_No strong correlations found (|r| ≥ 0.3)._"
 
-def _safe_filename(col_name: str) -> str:
-    return re.sub(r"[^\w\-]", "_", col_name)
+_PRIORITY_HEADINGS = {
+    "high": "High Priority",
+    "medium": "Medium Priority",
+    "low": "Low Priority",
+}
 
 
-def _render_data_quality_scorecard(
-    schema: dict,
-    flagged_assumptions: list[dict] | None = None,
-    missing_value_data: dict | None = None,
-) -> str:
-    cols = schema.get("columns", [])
-    if not cols:
-        return "_No columns found._\n"
+def render_report(model: ReportModel) -> str:
+    """Render the whole report as markdown."""
+    parts = [f"# EDA Report\n\n**Source:** `{model.source_path}`\n"]
+    for section in model.sections:
+        parts.append(f"## {section.title}\n\n" + _render_section(section, model))
+    return "\n\n".join(parts) + "\n"
+
+
+def _render_section(section: SectionBody, model: ReportModel) -> str:
+    renderer = _SECTION_RENDERERS.get(section.kind)
+    if renderer is None:
+        return section.empty_text
+    return renderer(section, model)
+
+
+# ---------------------------------------------------------------------------
+# Sections
+# ---------------------------------------------------------------------------
+
+def _render_executive_summary(section: SectionBody, model: ReportModel) -> str:
+    return section.lead or section.empty_text
+
+
+def _render_data_quality_scorecard(section: SectionBody, model: ReportModel) -> str:
+    if not section.columns:
+        return section.empty_text
 
     lines = [
-        f"**Dataset:** {schema.get('row_count', '?')} rows × {schema.get('column_count', '?')} columns\n",
+        f"**Dataset:** {_or_unknown(model.row_count)} rows × "
+        f"{_or_unknown(model.column_count)} columns\n",
         "| Column | Type | Nullity | Cardinality | Notes |",
         "|--------|------|---------|-------------|-------|",
     ]
-    for col in cols:
-        null_pct = f"{col['null_rate'] * 100:.1f}%"
-        note = ""
-        if col.get("is_ambiguous"):
-            note = f"[!] {col.get('ambiguity_reason', 'ambiguous')}"
+    for col in section.columns:
+        note = f"[!] {col.ambiguity_reason or 'ambiguous'}" if col.is_ambiguous else ""
         lines.append(
-            f"| {col['name']} | {col['inferred_type']} | {null_pct} | {col['unique_count']} | {note} |"
+            f"| {col.name} | {col.inferred_type} | {_percent(col.null_rate)} "
+            f"| {col.unique_count} | {note} |"
         )
 
-    flagged_cols = [c for c in cols if c.get("is_ambiguous")]
-    if flagged_cols:
+    flagged = section.group(GROUP_FLAGGED_COLUMNS)
+    if flagged:
         lines.append("")
         lines.append("**Flagged columns** (require review before downstream analysis):\n\n")
-        for col in flagged_cols:
-            lines.append(f"- **{col['name']}**: {col.get('ambiguity_reason', '')}")
+        for finding in flagged.findings:
+            lines.append(f"- **{finding.columns[0]}**: {finding.text}")
 
-    assumptions = flagged_assumptions or []
+    assumptions = section.group(GROUP_FLAGGED_ASSUMPTIONS)
     if assumptions:
         lines.append("")
         lines.append("**Flagged assumptions** (agent proceeded using documented defaults):\n")
-        for assumption in assumptions:
-            ctx = assumption.get("context", {})
-            trigger_type = assumption.get("trigger_type", "")
-            if trigger_type == "ambiguous_column_type":
-                col_name = ctx.get("column", "?")
-                value = assumption.get("assumption", "?")
-                reason = ctx.get("ambiguity_reason", "")
-                lines.append(f"- **{col_name}**: type assumed to be `{value}` ({reason})")
-            elif trigger_type == "tiny_dataset":
-                row_count = ctx.get("row_count", "?")
-                lines.append(
-                    f"- **tiny_dataset**: dataset has only {row_count} rows; "
-                    "analysis proceeded with defaults"
-                )
-            elif trigger_type == "high_missing_rate":
-                col_name = ctx.get("column", "?")
-                rate = ctx.get("missing_rate", 0)
-                rec = ctx.get("imputation_recommendation", "")
-                lines.append(
-                    f"- **{col_name}**: {rate * 100:.1f}% missing values — {rec}"
-                )
-            elif trigger_type == "conflicting_schema_hints":
-                col_name = ctx.get("column", "?")
-                hint = ctx.get("hint_type", "?")
-                inferred = ctx.get("inferred_type", "?")
-                lines.append(
-                    f"- **{col_name}**: schema file specifies `{hint}`, "
-                    f"inference suggested `{inferred}` — used schema file hint"
-                )
-            elif trigger_type == "ambiguous_join_key":
-                candidates = ctx.get("candidates", [])
-                lines.append(
-                    f"- **ambiguous_join_key**: proceeded with best join candidate "
-                    + (f"({candidates[0]})" if candidates else "")
-                )
-            else:
-                lines.append(f"- **{trigger_type}**: assumed `{assumption.get('assumption', '?')}`")
+        for finding in assumptions.findings:
+            lines.append(f"- {finding.text}")
 
-    # Missing value breakdown (issue #4)
-    if missing_value_data:
-        mv_cols = missing_value_data.get("columns", [])
-        cols_with_missing = [c for c in mv_cols if c["missing_count"] > 0]
-        if cols_with_missing:
-            lines.append("")
-            lines.append("### Missing Value Breakdown\n")
-            lines.append("| Column | Missing Count | Missing Rate | Imputation Recommendation |")
-            lines.append("|--------|--------------|--------------|--------------------------|")
-            for c in mv_cols:
-                rate_str = f"{c['missing_rate'] * 100:.1f}%"
-                lines.append(
-                    f"| {c['column']} | {c['missing_count']} | {rate_str} "
-                    f"| {c['imputation_recommendation']} |"
-                )
+    profiled = [c for c in section.columns if c.missing_count is not None]
+    if any(c.missing_count for c in profiled):
+        lines.append("")
+        lines.append("### Missing Value Breakdown\n")
+        lines.append("| Column | Missing Count | Missing Rate | Imputation Recommendation |")
+        lines.append("|--------|--------------|--------------|--------------------------|")
+        for col in profiled:
+            lines.append(
+                f"| {col.name} | {col.missing_count} | {_percent(col.missing_rate)} "
+                f"| {col.imputation_recommendation} |"
+            )
 
     return "\n".join(lines) + "\n"
 
 
-def _render_distributions(
-    dist_data: dict,
-    outlier_data: dict | None = None,
-) -> str:
-    cols = dist_data.get("columns", [])
-    if not cols:
-        return "_No numeric columns found for distribution analysis._\n"
-
-    outlier_by_col: dict[str, dict] = {}
-    if outlier_data:
-        for ocol in outlier_data.get("columns", []):
-            outlier_by_col[ocol["column"]] = ocol
+def _render_distributions(section: SectionBody, model: ReportModel) -> str:
+    if not section.columns:
+        return section.empty_text
 
     lines: list[str] = []
-    for col in cols:
-        safe = _safe_filename(col["column"])
-        lines.append(f"### {col['column']}")
-        lines.append("")
-        lines.append(col["narrative"])
-        lines.append(
-            f"- Skew: {col['skew']:.4f} | "
-            f"Excess kurtosis: {col['kurtosis']:.4f} | "
-            f"n={col['sample_count']}"
-        )
-        lines.append("")
-        lines.append(f"![{col['column']} histogram](charts/{safe}.png)")
-        lines.append("")
-
-        # Outlier callout for this column (issue #5)
-        if col["column"] in outlier_by_col:
-            ocol = outlier_by_col[col["column"]]
-            lines.append(ocol["narrative"])
-            iqr_c = ocol["iqr_method"]["outlier_count"]
-            zsc_c = ocol["zscore_method"]["outlier_count"]
-            lines.append(
-                f"- IQR outliers: {iqr_c} | "
-                f"Z-score outliers: {zsc_c}"
-            )
-            lines.append("")
-            lines.append(f"![{col['column']} outliers](charts/{safe}_outliers.png)")
-            lines.append("")
-
+    for col in section.columns:
+        lines.extend(_render_column_findings(col))
     return "\n".join(lines)
 
 
-def _render_correlations(corr_data: dict) -> str:
-    columns = corr_data.get("columns", [])
-    ranked_pairs = corr_data.get("ranked_pairs", [])
-    narrative_pairs = corr_data.get("narrative_pairs", [])
-    matrix = corr_data.get("matrix", {})
+def _render_column_findings(col: ColumnProfile) -> list[str]:
+    lines = [f"### {col.name}", ""]
+    for finding in col.findings:
+        lines.append(finding.text)
+        if finding.detail:
+            lines.append(finding.detail)
+        lines.append("")
+        if finding.chart:
+            lines.append(finding.chart.to_markdown())
+            lines.append("")
+    return lines
 
-    if not columns or len(columns) < 2:
-        return "_Not enough numeric columns for correlation analysis._\n"
 
-    lines: list[str] = []
+def _render_correlations(section: SectionBody, model: ReportModel) -> str:
+    if section.matrix is None:
+        return section.empty_text
 
-    lines.append("### Notable Relationships\n")
-    if narrative_pairs:
-        for narrative in narrative_pairs:
-            lines.append(f"- {narrative}")
+    lines = ["### Notable Relationships\n"]
+    notable = section.group(GROUP_NOTABLE_CORRELATIONS)
+    if notable and notable.findings:
+        lines.extend(f"- {finding.text}" for finding in notable.findings)
     else:
-        lines.append("_No strong correlations found (|r| ≥ 0.3)._")
+        lines.append(NO_CORRELATIONS_TEXT)
     lines.append("")
 
-    lines.append("![Correlation Heatmap](charts/correlation_heatmap.png)\n")
+    for chart in section.charts:
+        lines.append(chart.to_markdown() + "\n")
 
+    columns = section.matrix.columns
     lines.append("### Full Correlation Matrix\n")
-    header = "| |" + "|".join(f" {c} " for c in columns) + "|"
-    separator = "|---|" + "|".join("---" for _ in columns) + "|"
-    lines.append(header)
-    lines.append(separator)
-    for col_a in columns:
-        row_vals = [
-            f"{matrix.get(col_a, {}).get(col_b, 0.0):.3f}"
-            for col_b in columns
-        ]
-        lines.append(f"| **{col_a}** |" + "|".join(row_vals) + "|")
+    lines.append("| |" + "|".join(f" {c} " for c in columns) + "|")
+    lines.append("|---|" + "|".join("---" for _ in columns) + "|")
+    for row in columns:
+        values = "|".join(f"{section.matrix.value(row, col):.3f}" for col in columns)
+        lines.append(f"| **{row}** |" + values + "|")
 
     return "\n".join(lines)
 
 
-def _render_feature_engineering(feat_data: dict) -> str:
-    suggestions = feat_data.get("suggestions", [])
-    if not suggestions:
-        return "_No feature engineering suggestions generated for this dataset._\n"
+def _render_feature_engineering(section: SectionBody, model: ReportModel) -> str:
+    if not section.groups:
+        return section.empty_text
 
     lines: list[str] = []
-    high = [s for s in suggestions if s.get("priority") == "high"]
-    medium = [s for s in suggestions if s.get("priority") == "medium"]
-    low = [s for s in suggestions if s.get("priority") == "low"]
-
-    for label, group in [("High Priority", high), ("Medium Priority", medium), ("Low Priority", low)]:
-        if not group:
+    for priority in FEATURE_PRIORITIES:
+        group = section.group(priority)
+        if not group or not group.findings:
             continue
-        lines.append(f"### {label}\n")
-        for s in group:
-            cols = s.get("columns", [])
-            col_display = " × ".join(f"**{c}**" for c in cols) if cols else "?"
-            stype = s.get("suggestion_type", "").replace("_", " ").title()
-            lines.append(f"- **{stype}** — {col_display}: {s.get('rationale', '')}")
+        lines.append(f"### {_PRIORITY_HEADINGS[priority]}\n")
+        lines.extend(f"- {finding.text}" for finding in group.findings)
         lines.append("")
 
     return "\n".join(lines)
 
 
-def render_report(
-    tool_results: dict,
-    metadata: dict | None = None,
-    flagged_assumptions: list[dict] | None = None,
-    executive_summary: str | None = None,
-) -> str:
-    """
-    Assemble the fixed 5-section markdown report from accumulated tool results.
+_SECTION_RENDERERS = {
+    SECTION_EXECUTIVE_SUMMARY: _render_executive_summary,
+    SECTION_SCORECARD: _render_data_quality_scorecard,
+    SECTION_DISTRIBUTIONS: _render_distributions,
+    SECTION_CORRELATIONS: _render_correlations,
+    SECTION_FEATURE_ENGINEERING: _render_feature_engineering,
+}
 
-    tool_results: keyed by tool name (e.g. "schema_inference" -> schema dict)
-    metadata: optional dict with "csv_path" for the report header
-    flagged_assumptions: non-interactive uncertainty resolutions to surface in the scorecard
-    """
-    csv_path = (metadata or {}).get("csv_path", "unknown")
 
-    sections: list[str] = []
-    sections.append(f"# EDA Report\n\n**Source:** `{csv_path}`\n")
-    exec_body = executive_summary if executive_summary else _PLACEHOLDER
-    sections.append("## Executive Summary\n\n" + exec_body)
+# ---------------------------------------------------------------------------
+# Formatting helpers
+# ---------------------------------------------------------------------------
 
-    schema = tool_results.get("schema_inference")
-    missing_value_data = tool_results.get("missing_value_analysis")
-    if schema:
-        scorecard_body = _render_data_quality_scorecard(
-            schema,
-            flagged_assumptions=flagged_assumptions,
-            missing_value_data=missing_value_data,
-        )
-    else:
-        scorecard_body = _PLACEHOLDER
-    sections.append("## Data Quality Scorecard\n\n" + scorecard_body)
+def _percent(rate: float | None) -> str:
+    return "?" if rate is None else f"{rate * 100:.1f}%"
 
-    dist_data = tool_results.get("distribution_analysis")
-    outlier_data = tool_results.get("outlier_detection")
-    if dist_data:
-        dist_body = _render_distributions(dist_data, outlier_data=outlier_data)
-    elif outlier_data:
-        # Outlier data present but no distribution data — still render outlier findings
-        dist_body = _render_distributions({"columns": []}, outlier_data=outlier_data)
-        if dist_body.startswith("_No numeric"):
-            dist_body = _PLACEHOLDER
-    else:
-        dist_body = _PLACEHOLDER
-    sections.append("## Distributions\n\n" + dist_body)
 
-    corr_data = tool_results.get("correlation_analysis")
-    if corr_data:
-        corr_body = _render_correlations(corr_data)
-    else:
-        corr_body = _PLACEHOLDER
-    sections.append("## Correlations\n\n" + corr_body)
-
-    feat_data = tool_results.get("feature_suggestion")
-    if feat_data is not None:
-        feat_body = _render_feature_engineering(feat_data)
-    else:
-        feat_body = _PLACEHOLDER
-    sections.append("## Feature Engineering Recommendations\n\n" + feat_body)
-
-    return "\n\n".join(sections) + "\n"
+def _or_unknown(value: int | None) -> str:
+    return "?" if value is None else str(value)

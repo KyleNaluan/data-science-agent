@@ -70,9 +70,13 @@ def run_agent(
     missing_threshold: float | None = None,
     schema_hints: dict[str, str] | None = None,
     extra_csv_paths: list[str] | None = None,
-) -> None:
+) -> dict:
     """
-    Run the agent pipeline end-to-end.
+    Run the agent pipeline end-to-end and return the final graph state.
+
+    The state carries the `ReportModel` alongside the rendered markdown, so a
+    caller that wants the report in another form reads it from here rather
+    than re-parsing report.md.
 
     Accepts an injected LLM client so callers (tests, CLI, future service wrappers)
     can substitute any conforming implementation without touching the graph.
@@ -103,11 +107,12 @@ def run_agent(
         "messages": [],
         "tool_results": {},
         "trace_entries": [],
+        "report_model": None,
         "report": "",
         "flagged_assumptions": [],
         "extra_csv_paths": extra_csv_paths or [],
     }
-    compiled.invoke(initial_state)
+    return compiled.invoke(initial_state)
 
 
 @app.command()

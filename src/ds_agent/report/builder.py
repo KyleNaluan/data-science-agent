@@ -1,0 +1,348 @@
+"""Turn accumulated tool output into a `ReportModel`.
+
+This is the one place that knows the shape of each tool's `run()` dict. Views
+(`report.renderer`, and later the web templates) read the model instead, so a
+tool changing a key name is a one-file change here rather than a change in
+every renderer.
+
+Sections are always emitted, even when the tool behind them never ran — the
+report's five-section invariant (CLAUDE.md) is a property of the model, not of
+any one view. A section that has nothing to say carries `empty_text` saying
+which kind of nothing it is: the analysis did not run, or it ran and found
+nothing.
+"""
+
+from __future__ import annotations
+
+from .model import (
+    FEATURE_PRIORITIES,
+    GROUP_FLAGGED_ASSUMPTIONS,
+    GROUP_FLAGGED_COLUMNS,
+    GROUP_NOTABLE_CORRELATIONS,
+    SECTION_CORRELATIONS,
+    SECTION_DISTRIBUTIONS,
+    SECTION_EXECUTIVE_SUMMARY,
+    SECTION_FEATURE_ENGINEERING,
+    SECTION_SCORECARD,
+    SEVERITY_INFO,
+    SEVERITY_WARNING,
+    ChartRef,
+    ColumnProfile,
+    CorrelationMatrix,
+    Finding,
+    FindingGroup,
+    ReportModel,
+    SectionBody,
+    chart_path,
+)
+
+NO_COLUMNS_TEXT = "_No columns found._\n"
+NO_NUMERIC_COLUMNS_TEXT = "_No numeric columns found for distribution analysis._\n"
+NOT_ENOUGH_COLUMNS_TEXT = "_Not enough numeric columns for correlation analysis._\n"
+NO_SUGGESTIONS_TEXT = "_No feature engineering suggestions generated for this dataset._\n"
+
+
+def build_report_model(
+    tool_results: dict,
+    metadata: dict | None = None,
+    flagged_assumptions: list[dict] | None = None,
+    executive_summary: str | None = None,
+) -> ReportModel:
+    """Assemble the report model from a run's accumulated state.
+
+    tool_results: keyed by tool name (e.g. "schema_inference" -> schema dict)
+    metadata: optional dict with "csv_path" for the report header
+    flagged_assumptions: uncertainty resolutions taken without asking the user
+    executive_summary: the LLM's closing synthesis, if it produced one
+    """
+    schema = tool_results.get("schema_inference")
+
+    return ReportModel(
+        source_path=(metadata or {}).get("csv_path", "unknown"),
+        row_count=schema.get("row_count") if schema else None,
+        column_count=schema.get("column_count") if schema else None,
+        sections=(
+            _executive_summary_section(executive_summary),
+            _scorecard_section(
+                schema,
+                tool_results.get("missing_value_analysis"),
+                flagged_assumptions,
+            ),
+            _distributions_section(
+                tool_results.get("distribution_analysis"),
+                tool_results.get("outlier_detection"),
+            ),
+            _correlations_section(tool_results.get("correlation_analysis")),
+            _feature_engineering_section(tool_results.get("feature_suggestion")),
+        ),
+    )
+
+
+# ---------------------------------------------------------------------------
+# Sections
+# ---------------------------------------------------------------------------
+
+def _executive_summary_section(executive_summary: str | None) -> SectionBody:
+    return SectionBody(
+        kind=SECTION_EXECUTIVE_SUMMARY,
+        title="Executive Summary",
+        lead=executive_summary or "",
+    )
+
+
+def _scorecard_section(
+    schema: dict | None,
+    missing_value_data: dict | None,
+    flagged_assumptions: list[dict] | None,
+) -> SectionBody:
+    if not schema:
+        return SectionBody(kind=SECTION_SCORECARD, title="Data Quality Scorecard")
+
+    schema_columns = schema.get("columns", [])
+    if not schema_columns:
+        # A schema with no columns says nothing about the data, so the
+        # assumptions taken along the way have nothing to qualify.
+        return SectionBody(
+            kind=SECTION_SCORECARD,
+            title="Data Quality Scorecard",
+            empty_text=NO_COLUMNS_TEXT,
+        )
+
+    # Missingness is keyed by name rather than zipped by position: both tools
+    # walk df.columns so the orders agree today, but a name lookup keeps a
+    # future tool that profiles a subset from silently shifting every row.
+    missing_by_column = {
+        col["column"]: col for col in (missing_value_data or {}).get("columns", [])
+    }
+
+    columns = tuple(
+        _column_profile(col, missing_by_column.get(col["name"]))
+        for col in schema_columns
+    )
+
+    groups: list[FindingGroup] = []
+    flagged_columns = tuple(
+        Finding(
+            text=col.ambiguity_reason,
+            severity=SEVERITY_WARNING,
+            columns=(col.name,),
+            source="schema_inference",
+        )
+        for col in columns
+        if col.is_ambiguous
+    )
+    if flagged_columns:
+        groups.append(FindingGroup(key=GROUP_FLAGGED_COLUMNS, findings=flagged_columns))
+
+    assumptions = tuple(
+        Finding(
+            text=_assumption_text(a),
+            severity=SEVERITY_WARNING,
+            columns=tuple(c for c in [a.get("context", {}).get("column")] if c),
+            source="uncertainty",
+        )
+        for a in (flagged_assumptions or [])
+    )
+    if assumptions:
+        groups.append(FindingGroup(key=GROUP_FLAGGED_ASSUMPTIONS, findings=assumptions))
+
+    return SectionBody(
+        kind=SECTION_SCORECARD,
+        title="Data Quality Scorecard",
+        empty_text=NO_COLUMNS_TEXT,
+        columns=columns,
+        groups=tuple(groups),
+    )
+
+
+def _distributions_section(
+    dist_data: dict | None,
+    outlier_data: dict | None,
+) -> SectionBody:
+    if not dist_data:
+        # Outlier findings hang off the distribution columns, so with no
+        # distribution analysis there is nothing to hang them on. Preserved
+        # from the pre-model renderer, which reached the same dead end.
+        return SectionBody(kind=SECTION_DISTRIBUTIONS, title="Distributions")
+
+    outlier_by_column = {
+        col["column"]: col for col in (outlier_data or {}).get("columns", [])
+    }
+
+    columns = tuple(
+        ColumnProfile(
+            name=col["column"],
+            findings=_distribution_findings(col, outlier_by_column.get(col["column"])),
+        )
+        for col in dist_data.get("columns", [])
+    )
+
+    return SectionBody(
+        kind=SECTION_DISTRIBUTIONS,
+        title="Distributions",
+        empty_text=NO_NUMERIC_COLUMNS_TEXT,
+        columns=columns,
+    )
+
+
+def _correlations_section(corr_data: dict | None) -> SectionBody:
+    if not corr_data:
+        return SectionBody(kind=SECTION_CORRELATIONS, title="Correlations")
+
+    columns = corr_data.get("columns", [])
+    if len(columns) < 2:
+        return SectionBody(
+            kind=SECTION_CORRELATIONS,
+            title="Correlations",
+            empty_text=NOT_ENOUGH_COLUMNS_TEXT,
+        )
+
+    notable = tuple(
+        Finding(text=narrative, severity=SEVERITY_INFO, source="correlation_analysis")
+        for narrative in corr_data.get("narrative_pairs", [])
+    )
+
+    return SectionBody(
+        kind=SECTION_CORRELATIONS,
+        title="Correlations",
+        groups=(FindingGroup(key=GROUP_NOTABLE_CORRELATIONS, findings=notable),),
+        charts=(ChartRef(path=chart_path("correlation_heatmap"), alt="Correlation Heatmap"),),
+        matrix=CorrelationMatrix(
+            columns=tuple(columns),
+            values=corr_data.get("matrix", {}),
+        ),
+    )
+
+
+def _feature_engineering_section(feat_data: dict | None) -> SectionBody:
+    if feat_data is None:
+        return SectionBody(
+            kind=SECTION_FEATURE_ENGINEERING,
+            title="Feature Engineering Recommendations",
+        )
+
+    suggestions = feat_data.get("suggestions", [])
+    groups = tuple(
+        FindingGroup(
+            key=priority,
+            findings=tuple(
+                _suggestion_finding(s)
+                for s in suggestions
+                if s.get("priority") == priority
+            ),
+        )
+        for priority in FEATURE_PRIORITIES
+    )
+
+    return SectionBody(
+        kind=SECTION_FEATURE_ENGINEERING,
+        title="Feature Engineering Recommendations",
+        empty_text=NO_SUGGESTIONS_TEXT,
+        groups=tuple(g for g in groups if g.findings),
+    )
+
+
+# ---------------------------------------------------------------------------
+# Pieces
+# ---------------------------------------------------------------------------
+
+def _column_profile(schema_col: dict, missing_col: dict | None) -> ColumnProfile:
+    return ColumnProfile(
+        name=schema_col["name"],
+        inferred_type=schema_col.get("inferred_type", ""),
+        null_rate=schema_col.get("null_rate"),
+        unique_count=schema_col.get("unique_count"),
+        is_ambiguous=bool(schema_col.get("is_ambiguous")),
+        ambiguity_reason=schema_col.get("ambiguity_reason", "") or "",
+        missing_count=(missing_col or {}).get("missing_count"),
+        missing_rate=(missing_col or {}).get("missing_rate"),
+        imputation_recommendation=(missing_col or {}).get("imputation_recommendation", ""),
+    )
+
+
+def _distribution_findings(dist_col: dict, outlier_col: dict | None) -> tuple[Finding, ...]:
+    name = dist_col["column"]
+    findings = [
+        Finding(
+            text=dist_col["narrative"],
+            detail=(
+                f"- Skew: {dist_col['skew']:.4f} | "
+                f"Excess kurtosis: {dist_col['kurtosis']:.4f} | "
+                f"n={dist_col['sample_count']}"
+            ),
+            severity=SEVERITY_INFO,
+            columns=(name,),
+            source="distribution_analysis",
+            chart=ChartRef(path=chart_path(name), alt=f"{name} histogram"),
+        )
+    ]
+
+    if outlier_col:
+        iqr_count = outlier_col["iqr_method"]["outlier_count"]
+        zscore_count = outlier_col["zscore_method"]["outlier_count"]
+        findings.append(
+            Finding(
+                text=outlier_col["narrative"],
+                detail=f"- IQR outliers: {iqr_count} | Z-score outliers: {zscore_count}",
+                severity=SEVERITY_WARNING if iqr_count or zscore_count else SEVERITY_INFO,
+                columns=(name,),
+                source="outlier_detection",
+                chart=ChartRef(path=chart_path(name, "_outliers"), alt=f"{name} outliers"),
+            )
+        )
+
+    return tuple(findings)
+
+
+def _suggestion_finding(suggestion: dict) -> Finding:
+    columns = tuple(suggestion.get("columns", []))
+    column_display = " × ".join(f"**{c}**" for c in columns) if columns else "?"
+    suggestion_type = suggestion.get("suggestion_type", "").replace("_", " ").title()
+    return Finding(
+        text=f"**{suggestion_type}** — {column_display}: {suggestion.get('rationale', '')}",
+        severity=SEVERITY_INFO,
+        columns=columns,
+        source="feature_suggestion",
+    )
+
+
+def _assumption_text(assumption: dict) -> str:
+    """Render one uncertainty resolution as the sentence the reader gets.
+
+    Keyed by trigger type, matching `uncertainty.py`'s generic mechanism: a new
+    trigger type that has no case here still gets the closing generic line
+    rather than disappearing from the report.
+    """
+    ctx = assumption.get("context", {})
+    trigger_type = assumption.get("trigger_type", "")
+
+    if trigger_type == "ambiguous_column_type":
+        return (
+            f"**{ctx.get('column', '?')}**: type assumed to be "
+            f"`{assumption.get('assumption', '?')}` ({ctx.get('ambiguity_reason', '')})"
+        )
+    if trigger_type == "tiny_dataset":
+        return (
+            f"**tiny_dataset**: dataset has only {ctx.get('row_count', '?')} rows; "
+            "analysis proceeded with defaults"
+        )
+    if trigger_type == "high_missing_rate":
+        return (
+            f"**{ctx.get('column', '?')}**: {ctx.get('missing_rate', 0) * 100:.1f}% "
+            f"missing values — {ctx.get('imputation_recommendation', '')}"
+        )
+    if trigger_type == "conflicting_schema_hints":
+        return (
+            f"**{ctx.get('column', '?')}**: schema file specifies "
+            f"`{ctx.get('hint_type', '?')}`, inference suggested "
+            f"`{ctx.get('inferred_type', '?')}` — used schema file hint"
+        )
+    if trigger_type == "ambiguous_join_key":
+        candidates = ctx.get("candidates", [])
+        suffix = f" ({candidates[0]})" if candidates else ""
+        return f"**ambiguous_join_key**: proceeded with best join candidate{suffix}"
+
+    return f"**{trigger_type}**: assumed `{assumption.get('assumption', '?')}`"
+
+
+__all__ = ["build_report_model"]
