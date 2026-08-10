@@ -72,3 +72,48 @@ class TestStoreIsolation:
         assert app_a.state.data_dir != app_b.state.data_dir
         assert app_a.state.store.list_datasets() == []
         assert app_b.state.store.list_datasets() == []
+
+
+class TestDragAndDropUpload:
+    """E5: the upload endpoint's contract is unchanged from E1 -- the drop
+    zone is a progressive enhancement over the same <form>/<input
+    type=file> (upload.js only fills the input and submits it), so the
+    exact same multipart POST this suite already exercises is what a drag-
+    drop or click-to-browse upload sends.
+    """
+
+    def test_upload_endpoint_contract_is_unchanged(self, client):
+        dataset = upload_csv(client, "simple.csv")
+        assert dataset["filename"] == "simple.csv"
+
+    def test_index_page_has_a_dropzone_wired_to_the_file_input(self, client):
+        resp = client.get("/")
+        assert 'id="dropzone"' in resp.text
+        assert 'for="file-input"' in resp.text
+        assert '<script src="/static/js/upload.js">' in resp.text
+
+    def test_dropzone_script_is_served(self, client):
+        resp = client.get("/static/js/upload.js")
+        assert resp.status_code == 200
+
+
+class TestDatasetCards:
+    def test_card_shows_filename_row_and_column_counts(self, client):
+        upload_csv(client, "simple.csv")
+        resp = client.get("/")
+        assert 'class="dataset-card"' in resp.text
+        assert "simple.csv" in resp.text
+        assert "1000 rows" in resp.text
+        assert "6 columns" in resp.text
+
+    def test_card_has_a_run_action_for_its_dataset(self, client):
+        dataset = upload_csv(client, "tiny_dataset.csv")
+        resp = client.get("/")
+        assert f'value="{dataset["id"]}"' in resp.text
+        assert "Run analysis" in resp.text
+
+    def test_multiple_datasets_each_get_their_own_card(self, client):
+        upload_csv(client, "simple.csv")
+        upload_csv(client, "tiny_dataset.csv")
+        resp = client.get("/")
+        assert resp.text.count('class="dataset-card"') == 2

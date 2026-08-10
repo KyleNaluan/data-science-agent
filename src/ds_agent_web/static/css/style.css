@@ -59,6 +59,10 @@ section { margin-bottom: 2.5rem; }
 }
 
 .dropzone {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 8rem;
   border: 2px dashed var(--border);
   text-align: center;
   cursor: pointer;

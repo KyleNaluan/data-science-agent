@@ -1,0 +1,11 @@
+<li class="dataset-card">
+  <h3>{{ dataset.filename }}</h3>
+  <p class="meta">
+    {{ dataset.row_count }} rows &times; {{ dataset.column_count }} columns<br>
+    uploaded {{ dataset.uploaded_at }}
+  </p>
+  <form action="/runs" method="post">
+    <input type="hidden" name="dataset_id" value="{{ dataset.id }}">
+    <button type="submit">Run analysis</button>
+  </form>
+</li>
