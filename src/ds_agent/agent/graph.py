@@ -14,6 +14,7 @@ from ..report.model import chart_filename
 from ..report.renderer import render_report
 from ..tools.base import Tool
 from ..tools.join_key import JoinKeyInferenceTool
+from ..tools.schema_inference import parse_datetime_columns
 from ..uncertainty import (
     TINY_DATASET_THRESHOLD,
     UncertaintyTrigger,
@@ -228,13 +229,16 @@ def build_graph(
         return (tt, col)
 
     def ingest(state: AgentState) -> dict:
-        df = pd.read_csv(state["csv_path"])
+        # Datetime-looking string columns are parsed into real datetime64
+        # values here, before any tool or the schema hint check sees the
+        # DataFrame — see parse_datetime_columns (issue #26).
+        df = parse_datetime_columns(pd.read_csv(state["csv_path"]))
         flagged: list[dict] = []
 
         extra_paths = state.get("extra_csv_paths") or []
         if extra_paths:
             _interactive = interactive if interactive is not None else is_interactive()
-            extra_df = pd.read_csv(extra_paths[0])
+            extra_df = parse_datetime_columns(pd.read_csv(extra_paths[0]))
             join_result = _join_tool.run(df, extra_df=extra_df)
             confidence = join_result["confidence"]
             candidates = join_result["candidates"]
