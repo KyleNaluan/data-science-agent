@@ -19,5 +19,7 @@ class AgentState(TypedDict):
     executive_summary: str | None  # Phase B's closing synthesis (ADR-0003)
     # Phase B's hypothesis -> tool -> evidence -> verdict records (issue D2).
     # Each entry: hypothesis, tool_name, tool_args, evidence, verdict,
-    # executed (False when proposed but dropped by the call budget).
+    # verdict_status (confirmed / refuted / inconclusive, from the model's
+    # explicit verdict marker), executed (False when proposed but dropped by
+    # the call budget).
     investigations: list[dict]

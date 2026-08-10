@@ -9,8 +9,15 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import pytest
+
 from ds_agent.cli import run_agent
 from ds_agent.llm.fake import FakeLLMClient
+from ds_agent.report.model import (
+    SECTION_KEY_FINDINGS,
+    SEVERITY_INFO,
+    SEVERITY_WARNING,
+)
 
 FIXTURES_DIR = Path(__file__).parent.parent / "fixtures"
 SIMPLE_CSV = str(FIXTURES_DIR / "simple.csv")
@@ -215,6 +222,65 @@ class TestNoLLMClient:
         lines = (tmp_path / "trace.jsonl").read_text(encoding="utf-8").strip().splitlines()
         entries = [json.loads(line) for line in lines]
         assert all(e.get("phase") != "investigation" for e in entries)
+
+
+class TestVerdictClassification:
+    """The model's explicit verdict marker (CONFIRMED:/REFUTED:/INCONCLUSIVE:)
+    is classified into investigation['verdict_status'], and only a confirmed
+    hypothesis becomes a WARNING in Key Findings — a refuted or inconclusive
+    one stays INFO so it never outranks a real sweep finding."""
+
+    def _run(self, verdict_text: str, tmp_path):
+        llm = FakeLLMClient(responses=[
+            _text_and_tool(
+                "age might be right-skewed given the fixture's age spread.",
+                "tu_1", "distribution_analysis",
+            ),
+            _text_only(verdict_text),
+        ])
+        return run_agent(
+            csv_path=SIMPLE_CSV, output_dir=str(tmp_path), llm_client=llm, interactive=False,
+        )
+
+    def _key_finding_severity(self, state, tool_name: str):
+        section = state["report_model"].section(SECTION_KEY_FINDINGS)
+        group = section.group("ranked")
+        assert group is not None
+        for f in group.findings:
+            if f.source == f"investigation:{tool_name}":
+                return f.severity
+        raise AssertionError("investigation finding not present in Key Findings")
+
+    @pytest.mark.parametrize(
+        "verdict_text,expected_status,expected_severity",
+        [
+            ("CONFIRMED: age is clearly right-skewed (skew=1.4).", "confirmed", SEVERITY_WARNING),
+            ("REFUTED: age is approximately symmetric (skew=0.05).", "refuted", SEVERITY_INFO),
+            ("INCONCLUSIVE: too few rows to judge the skew.", "inconclusive", SEVERITY_INFO),
+        ],
+    )
+    def test_verdict_marker_drives_status_and_severity(
+        self, verdict_text, expected_status, expected_severity, tmp_path
+    ):
+        state = self._run(verdict_text, tmp_path)
+        inv = state["investigations"][0]
+        assert inv["verdict_status"] == expected_status
+        assert self._key_finding_severity(state, "distribution_analysis") == expected_severity
+
+    def test_unmarked_verdict_defaults_to_inconclusive_info(self, tmp_path):
+        # No leading marker: a false WARNING is the bug being guarded against,
+        # so an unclassifiable verdict is inconclusive (INFO), never confirmed.
+        state = self._run("age looks right-skewed to me.", tmp_path)
+        inv = state["investigations"][0]
+        assert inv["verdict_status"] == "inconclusive"
+        assert self._key_finding_severity(state, "distribution_analysis") == SEVERITY_INFO
+
+    def test_verdict_status_recorded_in_trace(self, tmp_path):
+        state = self._run("REFUTED: no skew present.", tmp_path)
+        lines = (tmp_path / "trace.jsonl").read_text(encoding="utf-8").strip().splitlines()
+        entries = [json.loads(line) for line in lines]
+        investigation_entries = [e for e in entries if e.get("phase") == "investigation"]
+        assert investigation_entries[0]["verdict_status"] == "refuted"
 
 
 class TestUnknownToolProposed:

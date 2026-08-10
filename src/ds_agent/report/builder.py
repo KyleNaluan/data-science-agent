@@ -179,10 +179,19 @@ def _investigation_finding(investigation: dict) -> Finding:
         )
 
     verdict = investigation.get("verdict")
+    # Only a confirmed hypothesis is a warning worth a top-of-report skim; a
+    # refuted or inconclusive one is a non-finding and must not outrank real
+    # sweep findings in Key Findings. The classification is explicit
+    # (investigation['verdict_status'], from the model's verdict marker in
+    # agent/graph.py) — never inferred from the free-text verdict here. A
+    # missing or unrecognised status defaults to INFO, so a false WARNING is
+    # never the failure mode.
+    verdict_status = investigation.get("verdict_status")
+    severity = SEVERITY_WARNING if verdict_status == "confirmed" else SEVERITY_INFO
     return Finding(
         text=verdict or hypothesis,
         detail=f"- Hypothesis: {hypothesis} | Investigated via: {tool_name}",
-        severity=SEVERITY_WARNING,
+        severity=severity,
         confidence=_INVESTIGATION_CONFIDENCE,
         source=f"investigation:{tool_name}",
     )

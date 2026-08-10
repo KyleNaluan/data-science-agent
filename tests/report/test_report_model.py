@@ -401,13 +401,14 @@ class TestKeyFindingsSection:
         # Evidence link: the same chart the Distributions section would show.
         assert findings[0].chart is not None
 
-    def test_executed_investigation_becomes_a_finding(self):
+    def test_confirmed_investigation_is_a_warning(self):
         investigations = [{
             "hypothesis": "age might be skewed",
             "tool_name": "distribution_analysis",
             "tool_args": {},
             "evidence": {"columns": []},
-            "verdict": "Confirmed: age is right-skewed",
+            "verdict": "CONFIRMED: age is right-skewed",
+            "verdict_status": "confirmed",
             "executed": True,
         }]
         section = build_report_model(
@@ -415,10 +416,64 @@ class TestKeyFindingsSection:
         ).section(SECTION_KEY_FINDINGS)
         findings = section.group("ranked").findings
         assert len(findings) == 1
-        assert findings[0].text == "Confirmed: age is right-skewed"
+        assert findings[0].text == "CONFIRMED: age is right-skewed"
         assert findings[0].severity == SEVERITY_WARNING
         assert "age might be skewed" in findings[0].detail
         assert findings[0].source == "investigation:distribution_analysis"
+
+    def test_refuted_investigation_is_info_not_a_warning(self):
+        # A refuted hypothesis is a non-finding: it must not outrank real
+        # sweep findings in Key Findings.
+        investigations = [{
+            "hypothesis": "age and salary might correlate",
+            "tool_name": "correlation_analysis",
+            "tool_args": {},
+            "evidence": {"columns": []},
+            "verdict": "REFUTED: no meaningful correlation (r=0.02)",
+            "verdict_status": "refuted",
+            "executed": True,
+        }]
+        section = build_report_model(
+            tool_results={}, investigations=investigations
+        ).section(SECTION_KEY_FINDINGS)
+        findings = section.group("ranked").findings
+        assert len(findings) == 1
+        assert findings[0].severity == SEVERITY_INFO
+
+    def test_inconclusive_investigation_is_info_not_a_warning(self):
+        investigations = [{
+            "hypothesis": "the gap might be seasonal",
+            "tool_name": "temporal_profile",
+            "tool_args": {},
+            "evidence": {"columns": []},
+            "verdict": "INCONCLUSIVE: not enough data to tell",
+            "verdict_status": "inconclusive",
+            "executed": True,
+        }]
+        section = build_report_model(
+            tool_results={}, investigations=investigations
+        ).section(SECTION_KEY_FINDINGS)
+        findings = section.group("ranked").findings
+        assert len(findings) == 1
+        assert findings[0].severity == SEVERITY_INFO
+
+    def test_missing_verdict_status_defaults_to_info(self):
+        # A false WARNING is the exact bug being guarded against: an executed
+        # investigation with no explicit classification must not be promoted.
+        investigations = [{
+            "hypothesis": "age might be skewed",
+            "tool_name": "distribution_analysis",
+            "tool_args": {},
+            "evidence": {"columns": []},
+            "verdict": "age is right-skewed",
+            "executed": True,
+        }]
+        section = build_report_model(
+            tool_results={}, investigations=investigations
+        ).section(SECTION_KEY_FINDINGS)
+        findings = section.group("ranked").findings
+        assert len(findings) == 1
+        assert findings[0].severity == SEVERITY_INFO
 
     def test_unexecuted_investigation_is_low_confidence_info(self):
         investigations = [{
@@ -441,7 +496,8 @@ class TestKeyFindingsSection:
     def test_ranked_by_severity_then_confidence(self):
         investigations = [{
             "hypothesis": "h1", "tool_name": "t1", "tool_args": {},
-            "evidence": {}, "verdict": "v1", "executed": True,
+            "evidence": {}, "verdict": "CONFIRMED: v1", "verdict_status": "confirmed",
+            "executed": True,
         }]
         section = build_report_model(
             tool_results={"distribution_analysis": DISTRIBUTION, "outlier_detection": OUTLIERS},

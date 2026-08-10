@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import dataclasses
 import json
+import re
 from pathlib import Path
 from typing import Any
 
@@ -95,8 +96,11 @@ IMPORTANT: You must never request or reference individual rows of data.
 You have a budget of {remaining} follow-up tool call(s) remaining this run. \
 Before each tool call, state in one sentence what you expect to find (a \
 hypothesis), then call exactly one tool. After a tool call's result comes \
-back, open your next reply with a one-sentence verdict on whether that \
-hypothesis was confirmed, refuted, or inconclusive, citing the evidence.
+back, open your next reply with a one-word verdict marker — exactly one of \
+CONFIRMED:, REFUTED:, or INCONCLUSIVE: — followed by a one-sentence \
+justification citing the evidence. Use REFUTED: or INCONCLUSIVE: honestly \
+when the evidence does not support the hypothesis; a non-finding is a real \
+result, not a failure.
 
 When you are done investigating, or your budget reaches zero, stop calling \
 tools and respond with a 3-5 sentence executive summary of the sweep and \
@@ -136,6 +140,29 @@ def _extract_reasoning_text(message: dict) -> str:
     return " ".join(texts).strip()
 
 
+# Explicit verdict classification (issue D2 follow-up): Phase B's system prompt
+# instructs the model to open each verdict with a literal CONFIRMED:/REFUTED:/
+# INCONCLUSIVE: marker. We classify off that marker word alone — never off the
+# sentiment of the free text — so a refuted or inconclusive hypothesis is a
+# non-finding that report.builder keeps at INFO rather than promoting to a
+# WARNING in Key Findings. Anything unmarked or ambiguous defaults to
+# inconclusive: a missing marker must never be read as a confirmation.
+VERDICT_CONFIRMED = "confirmed"
+VERDICT_REFUTED = "refuted"
+VERDICT_INCONCLUSIVE = "inconclusive"
+
+
+def _classify_verdict(text: str | None) -> str:
+    match = re.match(r"\s*([a-zA-Z]+)", text or "")
+    if match:
+        word = match.group(1).lower()
+        if word == VERDICT_CONFIRMED:
+            return VERDICT_CONFIRMED
+        if word == VERDICT_REFUTED:
+            return VERDICT_REFUTED
+    return VERDICT_INCONCLUSIVE
+
+
 def _investigation_trace_entry(step: int, investigation: dict) -> dict:
     return {
         "step": step,
@@ -145,6 +172,7 @@ def _investigation_trace_entry(step: int, investigation: dict) -> dict:
         "tool_args": investigation["tool_args"],
         "tool_output": investigation["evidence"],
         "verdict": investigation.get("verdict"),
+        "verdict_status": investigation.get("verdict_status"),
     }
 
 
@@ -782,7 +810,11 @@ def build_graph(
             tool_use_blocks = _extract_tool_use_blocks(response)
 
             if pending is not None:
-                investigations.append({**pending, "verdict": text or "(no verdict stated)"})
+                investigations.append({
+                    **pending,
+                    "verdict": text or "(no verdict stated)",
+                    "verdict_status": _classify_verdict(text),
+                })
                 trace_entries.append(
                     _investigation_trace_entry(step_base + len(trace_entries) + 1, investigations[-1])
                 )
@@ -845,7 +877,13 @@ def build_graph(
         if pending is not None:
             # The loop exited (provider outage) before the model could give
             # this investigation's verdict — still recorded, just unresolved.
-            investigations.append({**pending, "verdict": None})
+            # No verdict means no confirmation: classified inconclusive so it
+            # never outranks a real sweep finding in Key Findings.
+            investigations.append({
+                **pending,
+                "verdict": None,
+                "verdict_status": VERDICT_INCONCLUSIVE,
+            })
             trace_entries.append(
                 _investigation_trace_entry(step_base + len(trace_entries) + 1, investigations[-1])
             )
