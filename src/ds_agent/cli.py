@@ -18,6 +18,7 @@ from .tools.categorical_profile import CategoricalProfileTool
 from .tools.correlation import CorrelationTool
 from .tools.distribution import DistributionTool
 from .tools.feature_suggestion import FeatureSuggestionTool
+from .tools.group_comparison import GroupComparisonTool
 from .tools.missing_value import MissingValueTool
 from .tools.outlier import OutlierTool
 from .tools.schema_file_parser import parse_schema_file
@@ -34,6 +35,7 @@ _DEFAULT_TOOLS = [
     CorrelationTool(),
     CategoricalProfileTool(),
     TemporalProfileTool(),
+    GroupComparisonTool(),
     FeatureSuggestionTool(),
 ]
 

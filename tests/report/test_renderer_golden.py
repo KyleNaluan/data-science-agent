@@ -24,6 +24,7 @@ from ds_agent.tools.categorical_profile import CategoricalProfileTool
 from ds_agent.tools.correlation import CorrelationTool
 from ds_agent.tools.distribution import DistributionTool
 from ds_agent.tools.feature_suggestion import FeatureSuggestionTool
+from ds_agent.tools.group_comparison import GroupComparisonTool
 from ds_agent.tools.missing_value import MissingValueTool
 from ds_agent.tools.outlier import OutlierTool
 from ds_agent.tools.schema_inference import SchemaInferenceTool
@@ -90,6 +91,7 @@ def _full_tool_results(df: pd.DataFrame) -> dict:
         "correlation_analysis": CorrelationTool().run(df, column_types=column_types),
         "categorical_profile": CategoricalProfileTool().run(df, column_types=column_types),
         "temporal_profile": TemporalProfileTool().run(df, column_types=column_types),
+        "group_comparison": GroupComparisonTool().run(df, column_types=column_types),
         "feature_suggestion": FeatureSuggestionTool().run(df, column_types=column_types),
     }
 

@@ -106,7 +106,8 @@ _No datetime columns found for temporal analysis._
 
 ## Group Comparisons
 
-_Not yet analyzed in this run._
+_No valid numeric/categorical pairs found for group comparison._
+
 
 ## Feature Engineering Recommendations
 

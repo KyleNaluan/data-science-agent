@@ -16,9 +16,11 @@ import pytest
 from ds_agent.cli import _DEFAULT_TOOLS
 from ds_agent.tools.correlation import CorrelationTool
 from ds_agent.tools.distribution import DistributionTool
+from ds_agent.tools.group_comparison import GroupComparisonTool
 from ds_agent.tools.missing_value import MissingValueTool
 from ds_agent.tools.outlier import OutlierTool
 from ds_agent.tools.schema_inference import SchemaInferenceTool
+from ds_agent.tools.temporal_profile import TemporalProfileTool
 
 # Budgets the projection has to clear on the fixture below. Each is set above
 # the value measured when the projection landed; the gap is regression headroom.
@@ -26,16 +28,21 @@ from ds_agent.tools.schema_inference import SchemaInferenceTool
 # The per-tool budgets are the meaningful guard: they cover exactly the three
 # tools that carry bulk render-only arrays, which is what the projection is for.
 #
-# The aggregate budget is deliberately looser, because it is diluted by the
-# three tools that have nothing to project — schema_inference,
-# missing_value_analysis and feature_suggestion are 18% of the raw payload on
-# this fixture and pass through whole, so no projection can push the aggregate
-# below that floor. The aggregate also moves with dataset shape: it improves
-# with more columns (the correlation matrix grows quadratically) and with more
-# rows (more bins and more outlier indices), so it is a shape-dependent proxy
-# rather than a contract. Measured here: 39.0% aggregate; 25.3% / 26.9% / 18.4%
-# for distribution / outlier / correlation.
-MAX_PROJECTED_FRACTION = 0.45
+# The aggregate budget is deliberately looser, because it is diluted by tools
+# that have nothing to project — schema_inference, missing_value_analysis,
+# feature_suggestion, and (Phase 2, issues #29-#31) categorical_profile,
+# temporal_profile, and group_comparison are all aggregate-only by
+# construction (no bin arrays, no row indices, no full matrix) and so pass
+# through to_llm_dict's default identity projection whole. Six of nine
+# registered tools have nothing to trim, so no projection can push the
+# aggregate much below that floor. The aggregate also moves with dataset
+# shape: it improves with more columns (the correlation matrix grows
+# quadratically) and with more rows (more bins and more outlier indices), so
+# it is a shape-dependent proxy rather than a contract. Measured here: 48.0%
+# aggregate; 25.3% / 26.9% / 18.4% for distribution / outlier / correlation
+# (unchanged by Phase 2 — those three tools are the only ones this guard is
+# actually for).
+MAX_PROJECTED_FRACTION = 0.55
 MAX_PROJECTED_FRACTION_BY_TOOL = {
     "distribution_analysis": 0.35,
     "outlier_detection": 0.35,
@@ -196,7 +203,10 @@ class TestCorrelationProjection:
 
 
 class TestDefaultProjectionIsIdentity:
-    @pytest.mark.parametrize("tool", [SchemaInferenceTool(), MissingValueTool()])
+    @pytest.mark.parametrize(
+        "tool",
+        [SchemaInferenceTool(), MissingValueTool(), TemporalProfileTool(), GroupComparisonTool()],
+    )
     def test_tools_without_bulk_arrays_pass_through(self, tool, representative_df):
         output = tool.run(representative_df)
         assert tool.to_llm_dict(output) == output

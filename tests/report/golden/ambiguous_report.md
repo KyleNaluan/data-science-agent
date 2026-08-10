@@ -66,7 +66,13 @@ _Not enough numeric columns for correlation analysis._
 
 ## Group Comparisons
 
-_Not yet analyzed in this run._
+### revenue by region
+
+**revenue** varies by **region** (η²=0.012, small effect; the groups mostly overlap): highest in **East** (mean=2619.46, n=125), lowest in **North** (mean=2197.24, n=126).
+- η²=0.012 (small effect) | Groups: 4
+
+![revenue by region](charts/revenue_by_region.png)
+
 
 ## Feature Engineering Recommendations
 
