@@ -53,7 +53,9 @@ class CorrelationTool(Tool):
     def description(self) -> str:
         return (
             "Compute Pearson correlation matrix and identify notable pairwise relationships. "
-            "Returns the full matrix and ranked pairs only — no row-level data (ADR-0002). "
+            "Returns the ranked notable pairs and their narratives — no row-level data "
+            "(ADR-0002). The full matrix is computed for the report's heatmap but is not "
+            "returned to you. "
             "Populates the Correlations report section with a heatmap and narrative."
         )
 

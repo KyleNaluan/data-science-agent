@@ -37,7 +37,9 @@ class DistributionTool(Tool):
     def description(self) -> str:
         return (
             "Compute histograms, skew, and kurtosis for numeric columns. "
-            "Returns aggregate statistics only — bin counts/edges, skew, kurtosis per column (ADR-0002). "
+            "Returns aggregate statistics only — a five-number summary, modal bin, skew and "
+            "kurtosis per column (ADR-0002). Histogram bins are computed for the report's "
+            "charts but are not returned to you. "
             "Call after schema_inference to summarize numeric distributions."
         )
 
@@ -49,7 +51,11 @@ class DistributionTool(Tool):
                 "columns": {
                     "type": "array",
                     "items": {"type": "string"},
-                    "description": "Numeric column names to analyze. If omitted, all numeric columns.",
+                    "description": (
+                        "Column names to analyze. If omitted, every column inferred as "
+                        "numeric. Identifiers, boolean flags, datetimes and categoricals "
+                        "are skipped even if requested."
+                    ),
                 }
             },
             "required": [],

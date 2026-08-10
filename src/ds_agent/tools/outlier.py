@@ -43,7 +43,9 @@ class OutlierTool(Tool):
     def description(self) -> str:
         return (
             "Detect outliers in numeric columns using both IQR and z-score methods. "
-            "Returns aggregate statistics only — outlier counts, bounds, and indices (ADR-0002). "
+            "Returns aggregate statistics only — outlier counts and bounds per column "
+            "(ADR-0002). Row indices are computed for the report's charts but are not "
+            "returned to you. "
             "Both method counts are reported separately to surface any disagreements."
         )
 
@@ -55,7 +57,11 @@ class OutlierTool(Tool):
                 "columns": {
                     "type": "array",
                     "items": {"type": "string"},
-                    "description": "Numeric column names to analyze. If omitted, all numeric columns.",
+                    "description": (
+                        "Column names to analyze. If omitted, every column inferred as "
+                        "numeric. Identifiers, boolean flags, datetimes and categoricals "
+                        "are skipped even if requested."
+                    ),
                 },
                 "zscore_threshold": {
                     "type": "number",
