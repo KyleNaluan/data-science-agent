@@ -8,35 +8,14 @@ from pathlib import Path
 import pytest
 
 from ds_agent.cli import run_agent
-from ds_agent.llm.fake import FakeLLMClient
+from tests.helpers import no_investigation_llm
 
 FIXTURES_DIR = Path(__file__).parent.parent / "fixtures"
 CORR_CSV = str(FIXTURES_DIR / "correlated_data.csv")
 
-_CORR_RESPONSES = [
-    {
-        "role": "assistant",
-        "content": [
-            {"type": "text", "text": "Running schema inference."},
-            {"type": "tool_use", "id": "tu_001", "name": "schema_inference", "input": {}},
-        ],
-    },
-    {
-        "role": "assistant",
-        "content": [
-            {"type": "text", "text": "Running correlation analysis."},
-            {"type": "tool_use", "id": "tu_002", "name": "correlation_analysis", "input": {}},
-        ],
-    },
-    {
-        "role": "assistant",
-        "content": [{"type": "text", "text": "Analysis complete."}],
-    },
-]
-
-
-def _make_llm() -> FakeLLMClient:
-    return FakeLLMClient(responses=_CORR_RESPONSES)
+# The sweep (Phase A) now runs every default tool automatically, so
+# these tests only need Phase B to end without proposing a follow-up.
+_make_llm = no_investigation_llm
 
 
 class TestCorrelationChartGeneration:

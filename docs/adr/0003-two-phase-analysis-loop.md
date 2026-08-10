@@ -28,5 +28,5 @@ A useful consequence: Phase A alone produces a complete report.
 With no LLM configured, or with the provider down, the sweep still runs and every fixed section is populated; the report simply carries no investigation findings and no executive summary.
 The model becomes an enhancement to a working pipeline rather than a dependency of one.
 
-Implementation is deferred to Phase 3 of the roadmap (the sweep node, then the investigation node).
-This ADR records the decision and its boundaries so that work has something to conform to.
+Implemented in Phase 3: the sweep node (issue #34) and the investigation node (issue #35).
+The graph is `ingest → sweep → investigate → report_assembly → deliver` (`agent/graph.py`).

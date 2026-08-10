@@ -3,6 +3,13 @@
 **Source:** `tests/fixtures/ambiguous_id.csv`
 
 
+## Key Findings
+
+1. **[WARNING]** high-cardinality integer column — may be a numeric ID rather than a measurement
+
+2. **[WARNING]** high-cardinality integer column — may be a numeric ID rather than a measurement
+
+
 ## Executive Summary
 
 _Not yet analyzed in this run._
@@ -31,6 +38,8 @@ _Not yet analyzed in this run._
 
 ## Distributions
 
+1 numeric column(s) profiled.
+
 ### revenue
 
 **revenue** (n=500) is approximately symmetric with light tails (platykurtic).
@@ -45,6 +54,8 @@ _Not yet analyzed in this run._
 
 
 ## Categorical Profile
+
+1 categorical column(s) profiled.
 
 ### region
 
@@ -66,6 +77,8 @@ _Not enough numeric columns for correlation analysis._
 
 ## Group Comparisons
 
+1 group comparison(s) found.
+
 ### revenue by region
 
 **revenue** varies by **region** (η²=0.012, small effect; the groups mostly overlap): highest in **East** (mean=2619.46, n=125), lowest in **North** (mean=2197.24, n=126).
@@ -75,6 +88,8 @@ _Not enough numeric columns for correlation analysis._
 
 
 ## Feature Engineering Recommendations
+
+1 suggestion(s) (1 low priority).
 
 ### Low Priority
 

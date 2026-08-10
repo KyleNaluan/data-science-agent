@@ -3,6 +3,11 @@
 **Source:** `tests/fixtures/missing_data.csv`
 
 
+## Key Findings
+
+_No high-severity findings surfaced by this run._
+
+
 ## Executive Summary
 
 _Not yet analyzed in this run._
@@ -36,6 +41,8 @@ _Not yet analyzed in this run._
 
 
 ## Distributions
+
+3 numeric column(s) profiled.
 
 ### id
 
@@ -76,6 +83,8 @@ _Not yet analyzed in this run._
 
 ## Categorical Profile
 
+2 categorical column(s) profiled.
+
 ### name
 
 **name** (n=20) has 20 level(s); **Alice** dominates at 5.0% (imbalance ratio 1.0x); 0 rare level(s) (<1% share); distribution is well-balanced (entropy=1.00).
@@ -98,6 +107,8 @@ _No datetime columns found for temporal analysis._
 
 ## Correlations
 
+1 notable correlation(s) found (|r| ≥ 0.3).
+
 ### Notable Relationships
 
 - **id** and **age** are notably positively correlated (r=0.333).
@@ -118,6 +129,8 @@ _No valid numeric/categorical pairs found for group comparison._
 
 
 ## Feature Engineering Recommendations
+
+1 suggestion(s) (1 high priority).
 
 ### High Priority
 

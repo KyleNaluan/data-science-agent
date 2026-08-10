@@ -4,7 +4,7 @@ A CLI agent that autonomously runs exploratory data analysis (EDA) over a CSV fi
 
 ## Overview
 
-Point the agent at a CSV (or several joinable CSVs) and it runs a reasoning loop, schema inference, missing-value analysis, distribution analysis, outlier detection, correlation analysis, categorical profiling, temporal profiling, group comparison with effect sizes, model-readiness assessment, and feature-engineering suggestions, deciding what to check next based on what it already learned, rather than executing a fixed script.
+Point the agent at a CSV (or several joinable CSVs) and it runs a two-phase analysis (ADR-0003): a deterministic sweep -- schema inference, missing-value analysis, distribution analysis, outlier detection, correlation analysis, categorical profiling, temporal profiling, group comparison with effect sizes, model-readiness assessment, and feature-engineering suggestions -- with zero LLM calls, followed by a bounded LLM investigation phase that follows up on what the sweep found: stating a hypothesis, calling one of the same tools with arguments of its own choosing, and recording the resulting evidence and verdict. The report opens with a ranked Key Findings section (severity x confidence) drawn from both phases, each entry linked to its evidence.
 
 The agent never generates or executes arbitrary code.
 It calls a fixed set of predefined Python tools, and every tool is restricted to returning column-level aggregates: schema, summary statistics, counts, never raw rows.
@@ -49,6 +49,8 @@ ds-agent analyze data.csv --output-dir ./out --provider anthropic
 ds-agent analyze data.csv --schema-file schema.json
 ds-agent analyze data.csv --extra-csv other.csv    # multi-CSV join with inferred join keys
 ds-agent analyze data.csv --missing-threshold 0.3  # override uncertainty threshold for this run
+ds-agent analyze data.csv --investigation-budget 3 # cap Phase B's follow-up tool calls (default 5)
+ds-agent analyze data.csv --provider groq --narrator-provider anthropic  # cheap investigator, better narrator
 ```
 
 ### Running tests
@@ -62,8 +64,8 @@ Integration tests use a fake LLM client (`src/ds_agent/llm/fake.py`) so they run
 
 ## What this demonstrates technically
 
-- A LangGraph state machine implementing a Reason to Act to Observe agent loop with conditional routing and loop-back edges (re-entering EDA after a checkpoint resolves an ambiguity).
-- An injectable LLM client boundary (`llm/base.py` Protocol) with real (Anthropic, Groq) and fake implementations, used as the primary test seam for deterministic integration tests.
+- A LangGraph state machine (`ingest -> sweep -> investigate -> report_assembly -> deliver`) separating a deterministic tool sweep from a bounded LLM investigation loop (ADR-0003), so the model's turn is scoped to deciding what's worth a follow-up rather than sequencing a fixed checklist.
+- An injectable LLM client boundary (`llm/base.py` Protocol) with real (Anthropic, Groq) and fake implementations, used as the primary test seam for deterministic integration tests, plus a per-role client map (`llm/roles.py`) so investigation and narrative synthesis can run on different models.
 - A tool-calling architecture where the LLM only selects from and invokes predefined functions, never generates or executes code, with tool outputs held to a strict aggregate-only contract enforced by convention and documented in an ADR.
 - A generic, reusable uncertainty-handling mechanism (trigger to human checkpoint or flagged default) applied consistently across five different trigger types (ambiguous column type, high missing rate, tiny dataset, conflicting schema hints, ambiguous join key) instead of bespoke per-feature logic.
 - Chart generation with matplotlib (histograms, boxplots with outlier overlays, grouped boxplots comparing a numeric column across categories, correlation heatmaps) referenced via relative paths from a self-contained, portable report directory.

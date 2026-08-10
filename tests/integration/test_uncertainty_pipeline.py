@@ -9,29 +9,16 @@ from unittest.mock import patch
 import pytest
 
 from ds_agent.cli import run_agent
-from ds_agent.llm.fake import FakeLLMClient
+from tests.helpers import no_investigation_llm
 
 FIXTURES_DIR = Path(__file__).parent.parent / "fixtures"
 AMBIGUOUS_CSV = str(FIXTURES_DIR / "ambiguous_id.csv")
 TINY_CSV = str(FIXTURES_DIR / "tiny_dataset.csv")
 
-_SCHEMA_RESPONSES = [
-    {
-        "role": "assistant",
-        "content": [
-            {"type": "text", "text": "Running schema inference to understand column types."},
-            {"type": "tool_use", "id": "tu_001", "name": "schema_inference", "input": {}},
-        ],
-    },
-    {
-        "role": "assistant",
-        "content": [{"type": "text", "text": "Schema analysis complete."}],
-    },
-]
-
-
-def _make_fake_llm() -> FakeLLMClient:
-    return FakeLLMClient(responses=_SCHEMA_RESPONSES)
+# The sweep (Phase A) runs schema_inference itself now, and fires uncertainty
+# checks as part of that sweep — these tests only need Phase B to end without
+# proposing a follow-up.
+_make_fake_llm = no_investigation_llm
 
 
 class TestNonInteractivePath:

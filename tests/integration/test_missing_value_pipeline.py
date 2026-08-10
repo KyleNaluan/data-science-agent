@@ -8,37 +8,16 @@ from pathlib import Path
 import pytest
 
 from ds_agent.cli import run_agent
-from ds_agent.llm.fake import FakeLLMClient
+from tests.helpers import no_investigation_llm
 
 FIXTURES_DIR = Path(__file__).parent.parent / "fixtures"
 MISSING_CSV = str(FIXTURES_DIR / "missing_data.csv")
 SIMPLE_CSV = str(FIXTURES_DIR / "simple.csv")
 
 # Schema → missing-value → stop
-_MV_RESPONSES = [
-    {
-        "role": "assistant",
-        "content": [
-            {"type": "text", "text": "Running schema inference."},
-            {"type": "tool_use", "id": "tu_001", "name": "schema_inference", "input": {}},
-        ],
-    },
-    {
-        "role": "assistant",
-        "content": [
-            {"type": "text", "text": "Now analyzing missing values."},
-            {"type": "tool_use", "id": "tu_002", "name": "missing_value_analysis", "input": {}},
-        ],
-    },
-    {
-        "role": "assistant",
-        "content": [{"type": "text", "text": "Analysis complete."}],
-    },
-]
-
-
-def _make_llm() -> FakeLLMClient:
-    return FakeLLMClient(responses=_MV_RESPONSES)
+# The sweep (Phase A) now runs every default tool automatically, so
+# these tests only need Phase B to end without proposing a follow-up.
+_make_llm = no_investigation_llm
 
 
 class TestMissingValueScorecard:
@@ -144,29 +123,14 @@ class TestThresholdUncertaintyTrigger:
         assert "Flagged assumptions" in content
 
     def test_no_trigger_when_no_high_missingness(self, tmp_path):
-        # simple.csv has 'notes' column all-empty but schema only runs, not missing_value
-        # Use a CSV with no high missingness  (age=0%, salary=10%)
-        # We need to run just schema without missing value to test no trigger case
-        schema_only_responses = [
-            {
-                "role": "assistant",
-                "content": [
-                    {"type": "text", "text": "Running schema inference."},
-                    {"type": "tool_use", "id": "tu_001", "name": "schema_inference", "input": {}},
-                ],
-            },
-            {
-                "role": "assistant",
-                "content": [{"type": "text", "text": "Done."}],
-            },
-        ]
-        # Create a CSV with no missing values
+        # missing_value_analysis always runs as part of the sweep now; a CSV
+        # with no missingness at all is what actually exercises "no trigger".
         clean_csv = tmp_path / "clean.csv"
         clean_csv.write_text("a,b\n1,2\n3,4\n5,6\n", encoding="utf-8")
         run_agent(
             csv_path=str(clean_csv),
             output_dir=str(tmp_path / "out"),
-            llm_client=FakeLLMClient(responses=schema_only_responses),
+            llm_client=_make_llm(),
             interactive=False,
         )
         content = (tmp_path / "out" / "report.md").read_text(encoding="utf-8")

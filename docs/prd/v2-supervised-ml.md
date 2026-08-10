@@ -59,7 +59,7 @@ Extend the agent with an opt-in supervised ML mode — activated via `--target` 
 - **Chart artifact tests**: Assert that the correct PNG files appear in `charts/` for each task type; assert that the Modeling section markdown references them by relative path.
 - **ML uncertainty trigger tests**: At least one fixture per new trigger type, exercised through both interactive and non-interactive paths. Assert that class imbalance and small-split triggers produce a Human checkpoint (interactive fake) or a Flagged assumption entry in the Data Quality Scorecard (non-interactive fake).
 - **Integration tests**: Drive full ML-mode runs with fake LLM client; assert Modeling section present with expected subsections, all chart files exist, `.pkl` files exist in `models/`, and trace log contains one entry per tool call.
-- **EDA-only regression**: At least one integration test confirms that a run without `--target` / `--mode ml` produces exactly 9 sections and no `models/` directory.
+- **EDA-only regression**: At least one integration test confirms that a run without `--target` / `--mode ml` produces exactly 10 sections and no `models/` directory.
 
 ## Out of Scope
 

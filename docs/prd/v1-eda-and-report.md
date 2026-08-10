@@ -1,5 +1,9 @@
 # PRD: V1 — EDA + Report Agent
 
+> **Historical planning artifact.** This document describes the original V1 plan as first written.
+> The architecture it describes (the Reason → Act → Observe EDA loop with loop-back edges, and the five-section report template) has since been superseded by ADR-0003's two-phase deterministic-sweep + budgeted-investigation loop.
+> For current reality, see [docs/adr/0003-two-phase-analysis-loop.md](../adr/0003-two-phase-analysis-loop.md) and [docs/prd/v2-supervised-ml.md](v2-supervised-ml.md).
+
 ## Problem Statement
 
 Data analysts and data science teams spend a disproportionate amount of time on repetitive, manual exploratory data analysis — checking column types, profiling distributions, hunting for outliers, building correlation matrices, and writing up what they found — before they can get to the question they actually care about. The depth and rigor of this work varies by who's doing it and how much time they have, and ambiguous data (mixed types, high missingness, tiny samples) often gets silently glossed over rather than flagged. Both ad-hoc analysts and automated pipelines need a fast, trustworthy first pass at a new CSV — one that produces an actual report rather than a notebook full of half-finished cells, and that surfaces uncertainty instead of hiding it.

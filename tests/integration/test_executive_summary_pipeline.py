@@ -1,11 +1,14 @@
 """
-Integration tests for executive summary synthesis (issue #10).
+Integration tests for executive summary synthesis (issue #10, updated for
+ADR-0003 / issue D1).
 All tests use FakeLLMClient — no real API calls.
 
-The FakeLLMClient's final text response (no tool_use blocks) is extracted by
-report_assembly and used as the executive summary. These tests verify that the
-summary section is populated with that text and that it references specific
-findings present in other sections.
+The sweep (Phase A) runs every default tool deterministically; Phase B is a
+single bounded LLM call over the sweep's projected results (D2 widens this
+into the full investigation loop). The FakeLLMClient's one scripted response
+text is extracted by `investigate` and used as the executive summary. These
+tests verify that the summary section is populated with that text and that it
+references specific findings present in other sections.
 """
 from pathlib import Path
 
@@ -25,36 +28,9 @@ _EXEC_SUMMARY_TEXT = (
     "Columns 'a' and 'b' are strongly correlated and may introduce multicollinearity."
 )
 
-# Full run: schema → missing → distribution → feature_suggestion → exec summary
+# The sweep (Phase A) runs schema/missing/distribution/feature_suggestion
+# itself now; the LLM only sees Phase B's single bounded call.
 _FULL_RESPONSES = [
-    {
-        "role": "assistant",
-        "content": [
-            {"type": "text", "text": "Running schema inference."},
-            {"type": "tool_use", "id": "tu_001", "name": "schema_inference", "input": {}},
-        ],
-    },
-    {
-        "role": "assistant",
-        "content": [
-            {"type": "text", "text": "Checking missing values."},
-            {"type": "tool_use", "id": "tu_002", "name": "missing_value_analysis", "input": {}},
-        ],
-    },
-    {
-        "role": "assistant",
-        "content": [
-            {"type": "text", "text": "Computing distributions."},
-            {"type": "tool_use", "id": "tu_003", "name": "distribution_analysis", "input": {}},
-        ],
-    },
-    {
-        "role": "assistant",
-        "content": [
-            {"type": "text", "text": "Generating feature engineering suggestions."},
-            {"type": "tool_use", "id": "tu_004", "name": "feature_suggestion", "input": {}},
-        ],
-    },
     {
         "role": "assistant",
         "content": [{"type": "text", "text": _EXEC_SUMMARY_TEXT}],
@@ -166,7 +142,9 @@ class TestPlaceholderReplacement:
 
 class TestLLMCallCount:
     def test_no_extra_llm_calls_for_exec_summary(self, tmp_path):
-        """Executive summary reuses the final LLM text response; no extra API call needed."""
+        """The sweep makes zero LLM calls; Phase B's one bounded call both
+        produces and IS the executive summary — no separate call for it.
+        """
         llm = FakeLLMClient(responses=_FULL_RESPONSES)
         run_agent(
             csv_path=FEAT_CSV,
@@ -174,5 +152,4 @@ class TestLLMCallCount:
             llm_client=llm,
             interactive=False,
         )
-        # 4 tool calls + 1 final text = 5 total LLM calls (no extra call for exec summary)
-        assert llm.call_count == 5
+        assert llm.call_count == 1

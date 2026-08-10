@@ -3,6 +3,11 @@
 **Source:** `tests/fixtures/outlier_data.csv`
 
 
+## Key Findings
+
+_No high-severity findings surfaced by this run._
+
+
 ## Executive Summary
 
 _Not yet analyzed in this run._

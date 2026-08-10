@@ -2,12 +2,12 @@
 
 - ADR-0001: Agent calls predefined Tool functions only — never generates or executes code
 - ADR-0002: Tool output is aggregate-only (column stats, counts, schema) — no raw rows ever
-- ADR-0003 (adopted, implementation deferred to Phase 3): analysis runs as a deterministic sweep followed by a budgeted LLM investigation phase — not as one tool-calling loop
+- ADR-0003 (adopted, implemented in Phase 3, issues D1/D2): analysis runs as a deterministic sweep (`sweep` node, zero LLM calls) followed by a budgeted LLM investigation phase (`investigate` node: hypothesis → tool → evidence → verdict, capped by `ThresholdConfig.investigation_call_budget`) — not as one tool-calling loop. The graph is linear: `ingest → sweep → investigate → report_assembly → deliver`
 - LLM client is always injected (never constructed inside the graph) — this is the test seam
 - Integration tests use FakeLLMClient only, no real API calls
 - Internal message format is Anthropic-style (tool_use / tool_result blocks)
-- All 9 report sections (Executive Summary, Data Quality Scorecard, Distributions, Categorical Profile, Temporal Profile, Correlations, Group Comparisons, Feature Engineering Recommendations, Model Readiness) must always be present in output, in that order. Section order is defined once, in `build_report_model` (`report/builder.py`)
-- The LLM system prompt in `agent/graph.py` is **auto-generated** from the `tools` list passed to `build_graph` via `_build_system_prompt(tools)`. Do not hard-code tool names in the prompt string. When adding a new Tool, register it in `_DEFAULT_TOOLS` in `cli.py` — the prompt sequence updates automatically.
+- All 10 report sections (Key Findings, Executive Summary, Data Quality Scorecard, Distributions, Categorical Profile, Temporal Profile, Correlations, Group Comparisons, Feature Engineering Recommendations, Model Readiness) must always be present in output, in that order. Section order is defined once, in `build_report_model` (`report/builder.py`). Key Findings (issue D3) is derived from the other nine plus Phase B's investigations — ranked severity × `Finding.confidence`, never a tenth independent data source
+- Phase B's system prompt (`_INVESTIGATION_SYSTEM_PROMPT` in `agent/graph.py`) does not enumerate tools by name — `tool_defs` (built from the `tools` list passed to `build_graph`) carries each tool's name/description/schema to the model instead. Registering a new Tool in `_DEFAULT_TOOLS` in `cli.py` is what makes it available to both the sweep and Phase B; no prompt edit needed.
 - New tools go in `src/ds_agent/tools/` following the Tool ABC in `tools/base.py`
 - New graph nodes get wired into `agent/graph.py` via `build_graph()`
 - The report is a `ReportModel` (`report/model.py`); markdown is one view of it. Section population goes in `report/builder.py`, which is the only place that knows tool-output dict shapes. `report/renderer.py` is a pure function of the model — never give it a tool dict, pandas, or the filesystem
@@ -15,6 +15,8 @@
 - Chart files go in a `charts/` subdirectory of output_dir; reference them in the report via relative markdown image links
 - Datetime-looking string columns are parsed into real `datetime64` values at CSV ingest (`schema_inference.parse_datetime_columns`, called from `agent/graph.py`'s `ingest()`), not just labeled by a heuristic downstream — `temporal_profile` relies on native dtype rather than re-parsing strings
 - Effect-size statistics (Cliff's delta, eta squared) live in `tools/effect_size.py`, shared by `group_comparison` and `model_readiness` — new effect-size needs go there, not hand-derived inline in a tool
+- Every narratable `SectionBody` (issue D4: Distributions, Categorical Profile, Temporal Profile, Correlations, Group Comparisons, Feature Engineering, Model Readiness) always gets a deterministic `lead`, computed purely from its own tool output in `report/builder.py` — no LLM involved, always present. `agent/graph.py`'s `report_assembly` may replace it with an LLM-authored narrative via the narrator role (below); the resolved narrator defaults to `None` (narration off, zero extra LLM calls) rather than reusing the investigation client automatically unless a per-role map says otherwise
+- Per-role LLM client selection (issue D5) is `llm/roles.py`'s `LLMClientMap` — `investigator` (Phase B) and `narrator` (issue D4), `narrator` defaulting to `investigator` when not given. `build_graph`/`run_agent`'s `llm_client` param accepts a bare `LLMClient`, an `LLMClientMap`, or `None`; an explicit `narrator_client` argument always wins over whatever the map would have resolved. The CLI's `--narrator-provider` (default: same as `--provider`) is the production-facing knob for a cheap investigator / better narrator split — see `cli._build_llm_clients`
 
 ## Issue implementation workflow
 

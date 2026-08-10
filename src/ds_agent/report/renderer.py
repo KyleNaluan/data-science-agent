@@ -26,9 +26,13 @@ from .model import (
     SECTION_EXECUTIVE_SUMMARY,
     SECTION_FEATURE_ENGINEERING,
     SECTION_GROUP_COMPARISONS,
+    SECTION_KEY_FINDINGS,
     SECTION_MODEL_READINESS,
     SECTION_SCORECARD,
     SECTION_TEMPORAL_PROFILE,
+    SEVERITY_CRITICAL,
+    SEVERITY_INFO,
+    SEVERITY_WARNING,
     ColumnProfile,
     ReportModel,
     SectionBody,
@@ -37,6 +41,12 @@ from .model import (
 _PLACEHOLDER = PLACEHOLDER  # kept for internal use
 
 NO_CORRELATIONS_TEXT = "_No strong correlations found (|r| ≥ 0.3)._"
+
+_SEVERITY_LABELS = {
+    SEVERITY_CRITICAL: "CRITICAL",
+    SEVERITY_WARNING: "WARNING",
+    SEVERITY_INFO: "INFO",
+}
 
 _PRIORITY_HEADINGS = {
     "high": "High Priority",
@@ -71,6 +81,24 @@ def _render_section(section: SectionBody, model: ReportModel) -> str:
 # ---------------------------------------------------------------------------
 # Sections
 # ---------------------------------------------------------------------------
+
+def _render_key_findings(section: SectionBody, model: ReportModel) -> str:
+    group = section.group("ranked")
+    if not group or not group.findings:
+        return section.empty_text
+
+    lines: list[str] = []
+    for i, finding in enumerate(group.findings, start=1):
+        label = _SEVERITY_LABELS.get(finding.severity, finding.severity.upper())
+        lines.append(f"{i}. **[{label}]** {finding.text}")
+        if finding.detail:
+            lines.append(f"   {finding.detail}")
+        if finding.chart:
+            lines.append(f"   {finding.chart.to_markdown()}")
+        lines.append("")
+
+    return "\n".join(lines)
+
 
 def _render_executive_summary(section: SectionBody, model: ReportModel) -> str:
     return section.lead or section.empty_text
@@ -142,6 +170,9 @@ def _render_columns_as_findings(section: SectionBody) -> str:
         return section.empty_text
 
     lines: list[str] = []
+    if section.lead:
+        lines.append(section.lead)
+        lines.append("")
     for col in section.columns:
         lines.extend(_render_column_findings(col))
     return "\n".join(lines)
@@ -169,6 +200,9 @@ def _render_categorical_profile(section: SectionBody, model: ReportModel) -> str
         return section.empty_text
 
     lines: list[str] = []
+    if section.lead:
+        lines.append(section.lead)
+        lines.append("")
     for col in section.columns:
         lines.extend(_render_column_findings(col))
         if col.top_value_counts:
@@ -213,7 +247,11 @@ def _render_correlations(section: SectionBody, model: ReportModel) -> str:
     if section.matrix is None:
         return section.empty_text
 
-    lines = ["### Notable Relationships\n"]
+    lines: list[str] = []
+    if section.lead:
+        lines.append(section.lead)
+        lines.append("")
+    lines.append("### Notable Relationships\n")
     notable = section.group(GROUP_NOTABLE_CORRELATIONS)
     if notable and notable.findings:
         lines.extend(f"- {finding.text}" for finding in notable.findings)
@@ -240,6 +278,9 @@ def _render_feature_engineering(section: SectionBody, model: ReportModel) -> str
         return section.empty_text
 
     lines: list[str] = []
+    if section.lead:
+        lines.append(section.lead)
+        lines.append("")
     for priority in FEATURE_PRIORITIES:
         group = section.group(priority)
         if not group or not group.findings:
@@ -252,6 +293,7 @@ def _render_feature_engineering(section: SectionBody, model: ReportModel) -> str
 
 
 _SECTION_RENDERERS = {
+    SECTION_KEY_FINDINGS: _render_key_findings,
     SECTION_EXECUTIVE_SUMMARY: _render_executive_summary,
     SECTION_SCORECARD: _render_data_quality_scorecard,
     SECTION_DISTRIBUTIONS: _render_distributions,

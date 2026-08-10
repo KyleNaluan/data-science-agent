@@ -14,6 +14,7 @@ import typer
 from .agent.graph import build_graph
 from .config import load_thresholds
 from .llm.base import LLMClient
+from .llm.roles import LLMClientMap
 from .tools.categorical_profile import CategoricalProfileTool
 from .tools.correlation import CorrelationTool
 from .tools.distribution import DistributionTool
@@ -70,14 +71,32 @@ def _build_llm_client(provider: str | None) -> LLMClient:
         )
 
 
+def _build_llm_clients(provider: str | None, narrator_provider: str | None) -> LLMClientMap:
+    """Build the per-role client map (issue D5).
+
+    `provider` selects the investigator (Phase B's hypothesis loop, issue
+    D2). `narrator_provider` selects the narrator (per-section prose, issue
+    D4); omitted, it reuses the investigator's own client instance -- the
+    sensible default (a cheap orchestrator can also be the narrator when
+    nothing better is configured). A distinct value builds a second client,
+    e.g. a cheap model for investigation and a stronger one for narrative
+    synthesis (the split the spec recommends).
+    """
+    investigator = _build_llm_client(provider)
+    narrator = investigator if narrator_provider is None else _build_llm_client(narrator_provider)
+    return LLMClientMap(investigator=investigator, narrator=narrator)
+
+
 def run_agent(
     csv_path: str,
     output_dir: str,
-    llm_client: LLMClient,
+    llm_client: LLMClient | LLMClientMap | None,
     interactive: bool | None = None,
     missing_threshold: float | None = None,
+    investigation_budget: int | None = None,
     schema_hints: dict[str, str] | None = None,
     extra_csv_paths: list[str] | None = None,
+    narrator_client: LLMClient | None = None,
 ) -> dict:
     """
     Run the agent pipeline end-to-end and return the final graph state.
@@ -88,6 +107,10 @@ def run_agent(
 
     Accepts an injected LLM client so callers (tests, CLI, future service wrappers)
     can substitute any conforming implementation without touching the graph.
+    llm_client may be None: the sweep (Phase A) still runs and produces a
+    complete report, just with no investigation findings and no executive
+    summary (ADR-0003). llm_client may also be an `LLMClientMap` (issue D5)
+    to configure both roles from a single argument.
 
     interactive controls uncertainty checkpoints:
       None  → auto-detect via sys.stdin.isatty()
@@ -95,11 +118,21 @@ def run_agent(
       False → always apply defaults and record FlaggedAssumptions
 
     missing_threshold overrides the missing-value-rate threshold from config/defaults.
+    investigation_budget overrides Phase B's follow-up tool-call ceiling (issue D2).
     schema_hints: pre-parsed column→type mapping from a schema file (issue #7).
     extra_csv_paths: additional CSV paths to join with primary (issue #8).
+    narrator_client: LLMClient used for per-section narrative synthesis
+      (issue D4). None (the default) disables narration -- every section
+      keeps its deterministic lead and no extra LLM calls are made.
     """
     thresholds = load_thresholds(
-        **({} if missing_threshold is None else {"missing_value_rate": missing_threshold})
+        **{
+            k: v for k, v in {
+                "missing_value_rate": missing_threshold,
+                "investigation_call_budget": investigation_budget,
+            }.items()
+            if v is not None
+        }
     )
     compiled = build_graph(
         llm_client=llm_client,
@@ -107,18 +140,20 @@ def run_agent(
         interactive=interactive,
         thresholds=thresholds,
         schema_hints=schema_hints,
+        narrator_client=narrator_client,
     )
     initial_state = {
         "csv_path": csv_path,
         "output_dir": output_dir,
         "df": None,
-        "messages": [],
         "tool_results": {},
         "trace_entries": [],
         "report_model": None,
         "report": "",
         "flagged_assumptions": [],
         "extra_csv_paths": extra_csv_paths or [],
+        "executive_summary": None,
+        "investigations": [],
     }
     return compiled.invoke(initial_state)
 
@@ -136,12 +171,29 @@ def analyze(
         "--provider", "-p",
         help="LLM provider: 'anthropic' or 'groq'. Auto-detected from .env if omitted.",
     ),
+    narrator_provider: Optional[str] = typer.Option(
+        None,
+        "--narrator-provider",
+        help=(
+            "LLM provider for per-section narrative synthesis (issue D4). "
+            "Defaults to the same provider as --provider -- pass a different "
+            "one for a cheap investigator / better narrator split."
+        ),
+    ),
     missing_threshold: Optional[float] = typer.Option(
         None,
         "--missing-threshold",
         help=(
             "Missing-value rate threshold (0.0–1.0) above which an uncertainty checkpoint fires. "
             "Overrides the value in ds_agent.toml for this run only. Default: 0.20."
+        ),
+    ),
+    investigation_budget: Optional[int] = typer.Option(
+        None,
+        "--investigation-budget",
+        help=(
+            "Phase B's follow-up tool-call ceiling (issue D2). "
+            "Overrides the value in ds_agent.toml for this run only. Default: 5."
         ),
     ),
     schema_file: Optional[Path] = typer.Option(
@@ -184,21 +236,27 @@ def analyze(
     extra_csv_paths = [str(p) for p in (extra_csv or [])]
 
     try:
-        llm_client = _build_llm_client(provider)
+        llm_clients = _build_llm_clients(provider, narrator_provider)
     except RuntimeError as exc:
         typer.echo(f"Error: {exc}", err=True)
         raise typer.Exit(1)
 
-    provider_name = llm_client.__class__.__name__
-    typer.echo(f"Provider: {provider_name}")
+    investigator_name = llm_clients.investigator.__class__.__name__
+    narrator_name = llm_clients.narrator.__class__.__name__
+    if llm_clients.narrator is llm_clients.investigator:
+        typer.echo(f"Provider: {investigator_name} (investigator + narrator)")
+    else:
+        typer.echo(f"Provider: {investigator_name} (investigator), {narrator_name} (narrator)")
     typer.echo(f"Analyzing {csv_path} -> {output_dir}")
 
     try:
         run_agent(
             csv_path=str(csv_path),
             output_dir=str(output_dir),
-            llm_client=llm_client,
+            llm_client=llm_clients.investigator,
+            narrator_client=llm_clients.narrator,
             missing_threshold=missing_threshold,
+            investigation_budget=investigation_budget,
             schema_hints=schema_hints,
             extra_csv_paths=extra_csv_paths,
         )

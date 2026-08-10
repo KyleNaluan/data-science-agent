@@ -14,57 +14,11 @@ import numpy as np
 import pandas as pd
 
 from ds_agent.cli import run_agent
-from ds_agent.llm.fake import FakeLLMClient
+from tests.helpers import no_investigation_llm
 
-# Schema → distribution → outlier → correlation → feature_suggestion → stop
-_FULL_SWEEP_RESPONSES = [
-    {
-        "role": "assistant",
-        "content": [
-            {"type": "text", "text": "Inferring the schema first."},
-            {"type": "tool_use", "id": "tu_001", "name": "schema_inference", "input": {}},
-        ],
-    },
-    {
-        "role": "assistant",
-        "content": [
-            {"type": "text", "text": "Checking for missing values."},
-            {"type": "tool_use", "id": "tu_002", "name": "missing_value_analysis", "input": {}},
-        ],
-    },
-    {
-        "role": "assistant",
-        "content": [
-            {"type": "text", "text": "Profiling numeric distributions."},
-            {"type": "tool_use", "id": "tu_003", "name": "distribution_analysis", "input": {}},
-        ],
-    },
-    {
-        "role": "assistant",
-        "content": [
-            {"type": "text", "text": "Checking for outliers."},
-            {"type": "tool_use", "id": "tu_004", "name": "outlier_detection", "input": {}},
-        ],
-    },
-    {
-        "role": "assistant",
-        "content": [
-            {"type": "text", "text": "Computing correlations."},
-            {"type": "tool_use", "id": "tu_005", "name": "correlation_analysis", "input": {}},
-        ],
-    },
-    {
-        "role": "assistant",
-        "content": [
-            {"type": "text", "text": "Generating feature engineering suggestions."},
-            {"type": "tool_use", "id": "tu_006", "name": "feature_suggestion", "input": {}},
-        ],
-    },
-    {
-        "role": "assistant",
-        "content": [{"type": "text", "text": "Analysis complete."}],
-    },
-]
+# The sweep (Phase A) now runs schema/missing/distribution/outlier/
+# correlation/feature_suggestion itself automatically; these tests only need
+# Phase B to end without proposing a follow-up.
 
 
 def _order_date_csv(tmp_path: Path) -> Path:
@@ -91,7 +45,7 @@ class TestOrderDateContradictionFixed:
         run_agent(
             csv_path=str(csv_path),
             output_dir=str(out),
-            llm_client=FakeLLMClient(responses=list(_FULL_SWEEP_RESPONSES)),
+            llm_client=no_investigation_llm(),
             interactive=False,
         )
         body = (out / "report.md").read_text(encoding="utf-8")
@@ -106,7 +60,7 @@ class TestOrderDateContradictionFixed:
         run_agent(
             csv_path=str(csv_path),
             output_dir=str(out),
-            llm_client=FakeLLMClient(responses=list(_FULL_SWEEP_RESPONSES)),
+            llm_client=no_investigation_llm(),
             interactive=False,
         )
         body = (out / "report.md").read_text(encoding="utf-8")
@@ -119,11 +73,13 @@ class TestOrderDateContradictionFixed:
         run_agent(
             csv_path=str(csv_path),
             output_dir=str(out),
-            llm_client=FakeLLMClient(responses=list(_FULL_SWEEP_RESPONSES)),
+            llm_client=no_investigation_llm(),
             interactive=False,
         )
         body = (out / "report.md").read_text(encoding="utf-8")
-        distributions = body.split("## Distributions", 1)[1].split("## Correlations", 1)[0]
+        # Temporal Profile legitimately mentions order_date — bound the slice
+        # to Distributions itself (Categorical Profile follows it).
+        distributions = body.split("## Distributions", 1)[1].split("## Categorical Profile", 1)[0]
         assert "order_date" not in distributions
 
     def test_ingested_dataframe_carries_real_datetime_dtype(self, tmp_path):
@@ -132,7 +88,7 @@ class TestOrderDateContradictionFixed:
         state = run_agent(
             csv_path=str(csv_path),
             output_dir=str(out),
-            llm_client=FakeLLMClient(responses=list(_FULL_SWEEP_RESPONSES)),
+            llm_client=no_investigation_llm(),
             interactive=False,
         )
         assert state["df"]["order_date"].dtype.kind == "M"

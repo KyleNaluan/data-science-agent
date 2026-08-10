@@ -8,29 +8,15 @@ from unittest.mock import patch
 import pytest
 
 from ds_agent.cli import run_agent
-from ds_agent.llm.fake import FakeLLMClient
+from tests.helpers import no_investigation_llm
 from ds_agent.tools.schema_file_parser import parse_schema_file
 
 FIXTURES_DIR = Path(__file__).parent.parent / "fixtures"
 SIMPLE_CSV = str(FIXTURES_DIR / "simple.csv")
 
-_SCHEMA_RESPONSES = [
-    {
-        "role": "assistant",
-        "content": [
-            {"type": "text", "text": "Running schema inference."},
-            {"type": "tool_use", "id": "tu_001", "name": "schema_inference", "input": {}},
-        ],
-    },
-    {
-        "role": "assistant",
-        "content": [{"type": "text", "text": "Analysis complete."}],
-    },
-]
-
-
-def _make_llm() -> FakeLLMClient:
-    return FakeLLMClient(responses=_SCHEMA_RESPONSES)
+# The sweep (Phase A) now runs every default tool automatically, so
+# these tests only need Phase B to end without proposing a follow-up.
+_make_llm = no_investigation_llm
 
 
 class TestAgreingSchemaFile:
