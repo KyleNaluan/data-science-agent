@@ -13,6 +13,7 @@
 - The report is a `ReportModel` (`report/model.py`); markdown is one view of it. Section population goes in `report/builder.py`, which is the only place that knows tool-output dict shapes. `report/renderer.py` is a pure function of the model — never give it a tool dict, pandas, or the filesystem
 - The uncertainty mechanism (`uncertainty.py`) is generic, keyed by trigger type + documented default — new uncertainty triggers plug into it rather than inventing their own pause/flag logic. How a trigger gets answered is a `CheckpointHandler`; new answering modes are new handlers, never new branches inside `handle_uncertainty`
 - Chart files go in a `charts/` subdirectory of output_dir; reference them in the report via relative markdown image links
+- Datetime-looking string columns are parsed into real `datetime64` values at CSV ingest (`schema_inference.parse_datetime_columns`, called from `agent/graph.py`'s `ingest()`), not just labeled by a heuristic downstream — a future tool that needs date arithmetic (e.g. a `temporal_profile`) can rely on native dtype rather than re-parsing strings
 
 ## Issue implementation workflow
 
