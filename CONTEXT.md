@@ -28,7 +28,7 @@ The structured form of a report — sections, column profiles, findings and char
 _Avoid_: treating `report.md` as the report, or reading a report back by parsing markdown
 
 **Checkpoint handler**:
-How a particular run answers an uncertainty trigger — asking a person at a terminal, applying the documented default unattended, or (later) persisting the question for a web client to answer. Whether a trigger fires is a property of the data; how it is answered is a property of the run, and the handler is where that second decision lives.
+How a particular run answers an uncertainty trigger — asking a person at a terminal, applying the documented default unattended, or pausing the run for a web client to answer (the web layer's `WebHandler`). Whether a trigger fires is a property of the data; how it is answered is a property of the run, and the handler is where that second decision lives.
 _Avoid_: treating "interactive or not" as the full space of answers — that is two handlers, not the concept
 
 **Flagged assumption**:
