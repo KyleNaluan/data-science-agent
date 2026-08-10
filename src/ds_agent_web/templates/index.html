@@ -20,6 +20,10 @@
             <strong>{{ dataset.filename }}</strong>
             &mdash; {{ dataset.row_count }} rows &times; {{ dataset.column_count }} columns
             <span class="muted">(uploaded {{ dataset.uploaded_at }})</span>
+            <form action="/runs" method="post" style="display:inline">
+              <input type="hidden" name="dataset_id" value="{{ dataset.id }}">
+              <button type="submit">Run</button>
+            </form>
           </li>
         {% endfor %}
       </ul>

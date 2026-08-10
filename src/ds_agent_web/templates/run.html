@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block title %}Run {{ run.id[:8] }} - data-science-agent{% endblock %}
+{% block content %}
+  <h1>Analyzing {{ dataset.filename if dataset else run.dataset_id }}</h1>
+  <p class="muted">Run <code>{{ run.id }}</code> &middot; started {{ run.created_at }}</p>
+
+  <div hx-ext="sse" sse-connect="/runs/{{ run.id }}/events">
+    <section>
+      <h2>Progress</h2>
+      <ul id="progress-log" class="progress-log" sse-swap="node" hx-swap="beforeend">
+        {% if run.status == "done" %}
+          {% for node in node_order %}
+            <li class="node-done">{{ node_labels.get(node, node) }}</li>
+          {% endfor %}
+        {% endif %}
+      </ul>
+    </section>
+
+    <section id="run-status" sse-swap="done,error" hx-swap="innerHTML">
+      {% if run.status == "done" %}
+        <p class="run-status done">Run complete. <a class="button" href="/runs/{{ run.id }}/report">View report</a></p>
+      {% elif run.status == "error" %}
+        <p class="run-status error">Run failed: {{ run.error }}</p>
+      {% endif %}
+    </section>
+  </div>
+{% endblock %}
