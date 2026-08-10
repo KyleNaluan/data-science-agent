@@ -67,5 +67,5 @@ Integration tests use a fake LLM client (`src/ds_agent/llm/fake.py`) so they run
 - A tool-calling architecture where the LLM only selects from and invokes predefined functions, never generates or executes code, with tool outputs held to a strict aggregate-only contract enforced by convention and documented in an ADR.
 - A generic, reusable uncertainty-handling mechanism (trigger to human checkpoint or flagged default) applied consistently across five different trigger types (ambiguous column type, high missing rate, tiny dataset, conflicting schema hints, ambiguous join key) instead of bespoke per-feature logic.
 - Chart generation with matplotlib (histograms, boxplots with outlier overlays, correlation heatmaps) referenced via relative paths from a self-contained, portable report directory.
-- A test suite (~3,000 lines) covering tool-level unit tests against hand-verified fixtures and full pipeline integration tests, all run against fixture CSVs with no external API dependency.
+- A test suite (~4,400 lines) covering tool-level unit tests against hand-verified fixtures, byte-stable golden report tests, and full pipeline integration tests, all run against fixture CSVs with no external API dependency.
 - Spec-driven development practice: concept doc to PRD to ADRs to per-issue tickets to implementation, with each commit corresponding to one tracked issue.
