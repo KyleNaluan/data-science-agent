@@ -16,14 +16,24 @@ from fastapi.templating import Jinja2Templates
 from ds_agent.llm.base import LLMClient
 from ds_agent.llm.roles import LLMClientMap
 
+from .formatting import inline_markdown
 from .paths import db_path, default_data_dir, datasets_dir, runs_dir
 from .routes import datasets as datasets_routes
+from .routes import reports as reports_routes
 from .routes import runs as runs_routes
 from .store import Store
 
 _PACKAGE_DIR = Path(__file__).resolve().parent
 _STATIC_DIR = _PACKAGE_DIR / "static"
 _TEMPLATES_DIR = _PACKAGE_DIR / "templates"
+
+
+def _chart_url(run_id: str, chart_path: str) -> str:
+    """Jinja global (report templates only): a `ChartRef.path` (e.g.
+    "charts/order_id.png", relative to a run's output_dir per
+    report.model's CHARTS_DIR_NAME) into a URL under the /artifacts mount.
+    """
+    return f"/artifacts/{run_id}/{chart_path}"
 
 
 def create_app(
@@ -52,15 +62,24 @@ def create_app(
     app.state.data_dir = resolved_data_dir
     app.state.store = Store(db_path(resolved_data_dir))
     app.state.templates = Jinja2Templates(directory=str(_TEMPLATES_DIR))
+    app.state.templates.env.globals["chart_url"] = _chart_url
+    app.state.templates.env.filters["md"] = inline_markdown
     app.state.llm_client_map = llm_client_map
     # run_id -> queue.Queue of progress events for that run's SSE stream
     # (routes.runs); populated when a run starts, drained as it streams.
     app.state.run_queues = {}
+    # run_id -> ReportModel (routes.reports); the engine's actual output,
+    # written directly by runner.execute_run once report_assembly produces
+    # it. In-memory only -- does not survive a process restart (documented
+    # limitation, docs/web-deployment.md).
+    app.state.run_reports = {}
 
     app.mount("/static", StaticFiles(directory=str(_STATIC_DIR)), name="static")
+    app.mount("/artifacts", StaticFiles(directory=str(runs_dir(resolved_data_dir))), name="artifacts")
 
     app.include_router(datasets_routes.router)
     app.include_router(runs_routes.router)
+    app.include_router(reports_routes.router)
 
     return app
 

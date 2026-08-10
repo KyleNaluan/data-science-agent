@@ -1,0 +1,25 @@
+<section class="section" id="{{ section.kind }}">
+  <h2>{{ section.title }}</h2>
+  {% if not section.lead and not section.groups %}
+    <p class="empty">{{ section.empty_text | md }}</p>
+  {% else %}
+    {% if section.lead %}<p>{{ section.lead | md }}</p>{% endif %}
+    {% for key, heading in [
+        ("target_candidates", "Target Candidates"),
+        ("leakage_suspects", "Leakage Suspects"),
+        ("multicollinearity", "Multicollinearity Clusters"),
+        ("cardinality_risk", "Cardinality Risk"),
+        ("class_balance", "Class Balance"),
+    ] %}
+      {% set group = section.group(key) %}
+      {% if group and group.findings %}
+        <h3>{{ heading }}</h3>
+        <ul>
+          {% for f in group.findings %}
+            <li>{{ f.text | md }}{% if f.detail %}<div class="detail">{{ f.detail | md }}</div>{% endif %}</li>
+          {% endfor %}
+        </ul>
+      {% endif %}
+    {% endfor %}
+  {% endif %}
+</section>

@@ -42,3 +42,36 @@ def upload_csv(client: TestClient, fixture_name: str, filename: str | None = Non
     assert resp.status_code == 303, resp.text
     datasets = client.get("/datasets").json()
     return next(d for d in datasets if d["filename"] == (filename or fixture_name))
+
+
+def read_sse_events(response) -> list[tuple[str, str]]:
+    """Parse an SSE byte stream into a list of (event_type, data) pairs."""
+    events: list[tuple[str, str]] = []
+    event_type = None
+    data_lines: list[str] = []
+    for raw_line in response.iter_lines():
+        line = raw_line if isinstance(raw_line, str) else raw_line.decode("utf-8")
+        if line.startswith("event:"):
+            event_type = line[len("event:"):].strip()
+        elif line.startswith("data:"):
+            data_lines.append(line[len("data:"):].lstrip(" "))
+        elif line == "":
+            if event_type is not None:
+                events.append((event_type, "\n".join(data_lines)))
+            event_type, data_lines = None, []
+    return events
+
+
+def run_dataset_and_wait(client: TestClient, dataset_id: str) -> str:
+    """Trigger a run and drain its SSE stream to completion (or failure).
+
+    Returns the run id. Runs in this test suite have no live LLM provider,
+    so this always finishes -- draining the stream is what makes that
+    deterministic for a synchronous test rather than polling.
+    """
+    resp = client.post("/runs", data={"dataset_id": dataset_id}, follow_redirects=False)
+    assert resp.status_code == 303, resp.text
+    run_id = resp.headers["location"].rsplit("/", 1)[-1]
+    with client.stream("GET", f"/runs/{run_id}/events") as stream:
+        read_sse_events(stream)
+    return run_id

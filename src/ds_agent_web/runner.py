@@ -20,10 +20,12 @@ from __future__ import annotations
 import queue
 import threading
 from datetime import datetime, timezone
+from typing import MutableMapping
 
 from ds_agent.agent.graph import build_graph
 from ds_agent.cli import _DEFAULT_TOOLS
 from ds_agent.llm.roles import LLMClientMap
+from ds_agent.report.model import ReportModel
 
 from .store import Store
 
@@ -56,6 +58,7 @@ def execute_run(
     output_dir: str,
     events: "queue.Queue[dict | None]",
     llm_client_map: LLMClientMap | None = None,
+    report_sink: "MutableMapping[str, ReportModel] | None" = None,
 ) -> None:
     """Run the full graph for one dataset, reporting progress as it goes.
 
@@ -71,6 +74,13 @@ def execute_run(
     as a flagged assumption, exactly like an unattended CLI run. E4 adds a
     `WebHandler` that pauses instead; that lands as a `checkpoint_handler`
     argument here once `build_graph` supports one.
+
+    report_sink: written to directly (`report_sink[run_id] = report_model`)
+    the moment `report_assembly` produces a model, independent of whether
+    any SSE client is connected to see the "done" event that also carries
+    it (E3) -- report.md's `ReportModel` is the single source the report
+    routes render; this is the only place it is captured, since `deliver()`
+    writes markdown/charts to disk but never serializes the model itself.
     """
     store.update_run_status(run_id, "running", _now())
     try:
@@ -100,9 +110,11 @@ def execute_run(
                 events.put({"type": "node", "node": node_name})
                 if node_name == "report_assembly" and isinstance(node_output, dict):
                     report_model = node_output.get("report_model")
+                    if report_sink is not None and report_model is not None:
+                        report_sink[run_id] = report_model
 
         store.update_run_status(run_id, "done", _now())
-        events.put({"type": "done", "report_model": report_model})
+        events.put({"type": "done"})
     except Exception as exc:  # noqa: BLE001 -- a run failure is reported, not raised
         store.update_run_status(run_id, "error", _now(), error=str(exc))
         events.put({"type": "error", "message": str(exc)})
@@ -117,6 +129,7 @@ def start_run(
     output_dir: str,
     events: "queue.Queue[dict | None]",
     llm_client_map: LLMClientMap | None = None,
+    report_sink: "MutableMapping[str, ReportModel] | None" = None,
 ) -> threading.Thread:
     """Spawn `execute_run` on a daemon background thread and return it
     already started -- the route that calls this returns to the client
@@ -131,6 +144,7 @@ def start_run(
             output_dir=output_dir,
             events=events,
             llm_client_map=llm_client_map,
+            report_sink=report_sink,
         ),
         daemon=True,
     )

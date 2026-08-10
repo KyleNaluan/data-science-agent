@@ -1,0 +1,76 @@
+<section class="section" id="{{ section.kind }}">
+  <h2>{{ section.title }}</h2>
+  {% if not section.columns %}
+    <p class="empty">{{ section.empty_text | md }}</p>
+  {% else %}
+    <table>
+      <thead>
+        <tr><th>Column</th><th>Type</th><th>Nullity</th><th>Cardinality</th><th>Notes</th></tr>
+      </thead>
+      <tbody>
+        {% for col in section.columns %}
+          <tr>
+            <td>{{ col.name }}</td>
+            <td>{{ col.inferred_type }}</td>
+            <td>{{ "%.1f%%"|format(col.null_rate * 100) if col.null_rate is not none else "?" }}</td>
+            <td>{{ col.unique_count if col.unique_count is not none else "?" }}</td>
+            <td>{% if col.is_ambiguous %}[!] {{ col.ambiguity_reason or "ambiguous" }}{% endif %}</td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+
+    {% set flagged = section.group("flagged_columns") %}
+    {% if flagged and flagged.findings %}
+      <h3>Flagged columns</h3>
+      <p class="detail">Require review before downstream analysis.</p>
+      <ul>
+        {% for f in flagged.findings %}
+          <li><strong>{{ f.columns[0] if f.columns else "" }}</strong>: {{ f.text | md }}</li>
+        {% endfor %}
+      </ul>
+    {% endif %}
+
+    {% set assumptions = section.group("flagged_assumptions") %}
+    {% if assumptions and assumptions.findings %}
+      <h3>Flagged assumptions</h3>
+      <p class="detail">The agent proceeded using documented defaults.</p>
+      <ul>
+        {% for f in assumptions.findings %}<li>{{ f.text | md }}</li>{% endfor %}
+      </ul>
+    {% endif %}
+
+    {% set profiled = section.columns | selectattr("missing_count", "ne", none) | list %}
+    {% if profiled %}
+      <h3>Missing value breakdown</h3>
+      <table>
+        <thead>
+          <tr><th>Column</th><th>Missing count</th><th>Missing rate</th><th>Imputation recommendation</th></tr>
+        </thead>
+        <tbody>
+          {% for col in profiled %}
+            <tr>
+              <td>{{ col.name }}</td>
+              <td>{{ col.missing_count }}</td>
+              <td>{{ "%.1f%%"|format(col.missing_rate * 100) if col.missing_rate is not none else "?" }}</td>
+              <td>{{ col.imputation_recommendation }}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    {% endif %}
+
+    {% set with_top_values = section.columns | selectattr("top_value_counts") | list %}
+    {% if with_top_values %}
+      <h3>Top values</h3>
+      <ul>
+        {% for col in with_top_values %}
+          <li>
+            <strong>{{ col.name }}</strong>:
+            {% for value, count in col.top_value_counts.items() %}{{ value }} ({{ count }}){% if not loop.last %}, {% endif %}{% endfor %}
+          </li>
+        {% endfor %}
+      </ul>
+    {% endif %}
+  {% endif %}
+</section>

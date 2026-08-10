@@ -1,0 +1,17 @@
+<section class="section" id="{{ section.kind }}">
+  <h2>{{ section.title }}</h2>
+  {% if not section.groups %}
+    <p class="empty">{{ section.empty_text | md }}</p>
+  {% else %}
+    {% if section.lead %}<p>{{ section.lead | md }}</p>{% endif %}
+    {% for priority, heading in [("high", "High Priority"), ("medium", "Medium Priority"), ("low", "Low Priority")] %}
+      {% set group = section.group(priority) %}
+      {% if group and group.findings %}
+        <h3>{{ heading }}</h3>
+        <ul>
+          {% for f in group.findings %}<li>{{ f.text | md }}</li>{% endfor %}
+        </ul>
+      {% endif %}
+    {% endfor %}
+  {% endif %}
+</section>

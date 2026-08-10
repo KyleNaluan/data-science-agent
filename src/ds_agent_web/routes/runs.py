@@ -87,6 +87,7 @@ def create_run(request: Request, dataset_id: str = Form(...)) -> RedirectRespons
         output_dir=str(output_dir),
         events=events_q,
         llm_client_map=request.app.state.llm_client_map,
+        report_sink=request.app.state.run_reports,
     )
 
     return RedirectResponse(url=f"/runs/{run_id}", status_code=status.HTTP_303_SEE_OTHER)

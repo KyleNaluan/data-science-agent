@@ -4,25 +4,8 @@ from __future__ import annotations
 
 from ds_agent_web.runner import NODE_ORDER
 
+from .conftest import read_sse_events as _read_sse_events
 from .conftest import upload_csv
-
-
-def _read_sse_events(response) -> list[tuple[str, str]]:
-    """Parse an SSE byte stream into a list of (event_type, data) pairs."""
-    events: list[tuple[str, str]] = []
-    event_type = None
-    data_lines: list[str] = []
-    for raw_line in response.iter_lines():
-        line = raw_line if isinstance(raw_line, str) else raw_line.decode("utf-8")
-        if line.startswith("event:"):
-            event_type = line[len("event:"):].strip()
-        elif line.startswith("data:"):
-            data_lines.append(line[len("data:"):].lstrip(" "))
-        elif line == "":
-            if event_type is not None:
-                events.append((event_type, "\n".join(data_lines)))
-            event_type, data_lines = None, []
-    return events
 
 
 class TestRunTrigger:
