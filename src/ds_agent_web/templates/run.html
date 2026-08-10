@@ -24,7 +24,7 @@
       {% endif %}
     </section>
 
-    <section id="run-status" sse-swap="done,error" hx-swap="innerHTML">
+    <section id="run-status" sse-swap="done,error,interrupted" hx-swap="innerHTML">
       {% if run.status == "done" %}
         <p class="run-status done">Run complete. <a class="button" href="/runs/{{ run.id }}/report">View report</a></p>
       {% elif run.status == "error" %}

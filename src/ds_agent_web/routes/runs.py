@@ -173,9 +173,12 @@ async def run_events(request: Request, run_id: str) -> StreamingResponse:
             if run.status == "error":
                 html = _render(request, "partials/run_error.html", message=run.error or "")
                 yield _sse_format("error", html)
-            else:
+            elif run.status == "done":
                 html = _render(request, "partials/run_done.html", run_id=run_id)
                 yield _sse_format("done", html)
+            else:
+                html = _render(request, "partials/run_interrupted.html", run_id=run_id)
+                yield _sse_format("interrupted", html)
             return
 
         while True:

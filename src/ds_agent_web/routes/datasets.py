@@ -16,6 +16,7 @@ import pandas as pd
 from fastapi import APIRouter, HTTPException, Request, UploadFile
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from starlette import status
+from starlette.concurrency import run_in_threadpool
 
 from ..paths import datasets_dir
 from ..store import Dataset, Store
@@ -58,7 +59,7 @@ def list_datasets(request: Request) -> JSONResponse:
 
 @router.post("/datasets")
 async def upload_dataset(request: Request, file: UploadFile) -> RedirectResponse:
-    filename = file.filename or "upload.csv"
+    filename = Path(file.filename or "upload.csv").name or "upload.csv"
     if Path(filename).suffix.lower() != _ALLOWED_SUFFIX:
         raise HTTPException(
             status.HTTP_400_BAD_REQUEST, f"Only {_ALLOWED_SUFFIX} files are accepted."
@@ -75,10 +76,10 @@ async def upload_dataset(request: Request, file: UploadFile) -> RedirectResponse
     dest_dir = datasets_dir(request.app.state.data_dir) / dataset_id
     dest_dir.mkdir(parents=True, exist_ok=True)
     dest_path = dest_dir / filename
-    dest_path.write_bytes(body)
+    await run_in_threadpool(dest_path.write_bytes, body)
 
     try:
-        df = pd.read_csv(dest_path)
+        df = await run_in_threadpool(pd.read_csv, dest_path)
         row_count, column_count = df.shape
     except Exception as exc:
         dest_path.unlink(missing_ok=True)
