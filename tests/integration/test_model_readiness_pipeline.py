@@ -8,35 +8,14 @@ from pathlib import Path
 import pytest
 
 from ds_agent.cli import run_agent
-from ds_agent.llm.fake import FakeLLMClient
+from tests.helpers import no_investigation_llm
 
 FIXTURES_DIR = Path(__file__).parent.parent / "fixtures"
 READINESS_CSV = str(FIXTURES_DIR / "model_readiness_data.csv")
 
-_READINESS_RESPONSES = [
-    {
-        "role": "assistant",
-        "content": [
-            {"type": "text", "text": "Running schema inference."},
-            {"type": "tool_use", "id": "tu_001", "name": "schema_inference", "input": {}},
-        ],
-    },
-    {
-        "role": "assistant",
-        "content": [
-            {"type": "text", "text": "Assessing model readiness."},
-            {"type": "tool_use", "id": "tu_002", "name": "model_readiness", "input": {}},
-        ],
-    },
-    {
-        "role": "assistant",
-        "content": [{"type": "text", "text": "Analysis complete."}],
-    },
-]
-
-
-def _make_llm() -> FakeLLMClient:
-    return FakeLLMClient(responses=_READINESS_RESPONSES)
+# The sweep (Phase A) now runs every default tool automatically, so
+# these tests only need Phase B to end without proposing a follow-up.
+_make_llm = no_investigation_llm
 
 
 class TestModelReadinessSection:

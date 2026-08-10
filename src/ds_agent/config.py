@@ -9,12 +9,17 @@ _CONFIG_FILE = _REPO_ROOT / "ds_agent.toml"
 
 _BUILT_IN_DEFAULTS: dict[str, float] = {
     "missing_value_rate": 0.20,
+    # Phase B's follow-up tool-call ceiling (ADR-0003, issue D2) — a
+    # correctness boundary, not just a cost control: it is what makes the
+    # investigation loop's length schedulable rather than open-ended.
+    "investigation_call_budget": 5,
 }
 
 
 @dataclass
 class ThresholdConfig:
     missing_value_rate: float = 0.20
+    investigation_call_budget: int = 5
 
 
 def load_thresholds(
@@ -41,4 +46,7 @@ def load_thresholds(
         if v is not None:
             values[k] = float(v)
 
-    return ThresholdConfig(missing_value_rate=float(values["missing_value_rate"]))
+    return ThresholdConfig(
+        missing_value_rate=float(values["missing_value_rate"]),
+        investigation_call_budget=int(values["investigation_call_budget"]),
+    )

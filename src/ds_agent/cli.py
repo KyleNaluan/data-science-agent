@@ -73,9 +73,10 @@ def _build_llm_client(provider: str | None) -> LLMClient:
 def run_agent(
     csv_path: str,
     output_dir: str,
-    llm_client: LLMClient,
+    llm_client: LLMClient | None,
     interactive: bool | None = None,
     missing_threshold: float | None = None,
+    investigation_budget: int | None = None,
     schema_hints: dict[str, str] | None = None,
     extra_csv_paths: list[str] | None = None,
 ) -> dict:
@@ -88,6 +89,9 @@ def run_agent(
 
     Accepts an injected LLM client so callers (tests, CLI, future service wrappers)
     can substitute any conforming implementation without touching the graph.
+    llm_client may be None: the sweep (Phase A) still runs and produces a
+    complete report, just with no investigation findings and no executive
+    summary (ADR-0003).
 
     interactive controls uncertainty checkpoints:
       None  → auto-detect via sys.stdin.isatty()
@@ -95,11 +99,18 @@ def run_agent(
       False → always apply defaults and record FlaggedAssumptions
 
     missing_threshold overrides the missing-value-rate threshold from config/defaults.
+    investigation_budget overrides Phase B's follow-up tool-call ceiling (issue D2).
     schema_hints: pre-parsed column→type mapping from a schema file (issue #7).
     extra_csv_paths: additional CSV paths to join with primary (issue #8).
     """
     thresholds = load_thresholds(
-        **({} if missing_threshold is None else {"missing_value_rate": missing_threshold})
+        **{
+            k: v for k, v in {
+                "missing_value_rate": missing_threshold,
+                "investigation_call_budget": investigation_budget,
+            }.items()
+            if v is not None
+        }
     )
     compiled = build_graph(
         llm_client=llm_client,
@@ -112,7 +123,6 @@ def run_agent(
         "csv_path": csv_path,
         "output_dir": output_dir,
         "df": None,
-        "messages": [],
         "tool_results": {},
         "trace_entries": [],
         "report_model": None,
@@ -120,6 +130,7 @@ def run_agent(
         "flagged_assumptions": [],
         "extra_csv_paths": extra_csv_paths or [],
         "executive_summary": None,
+        "investigations": [],
     }
     return compiled.invoke(initial_state)
 
@@ -143,6 +154,14 @@ def analyze(
         help=(
             "Missing-value rate threshold (0.0–1.0) above which an uncertainty checkpoint fires. "
             "Overrides the value in ds_agent.toml for this run only. Default: 0.20."
+        ),
+    ),
+    investigation_budget: Optional[int] = typer.Option(
+        None,
+        "--investigation-budget",
+        help=(
+            "Phase B's follow-up tool-call ceiling (issue D2). "
+            "Overrides the value in ds_agent.toml for this run only. Default: 5."
         ),
     ),
     schema_file: Optional[Path] = typer.Option(
@@ -200,6 +219,7 @@ def analyze(
             output_dir=str(output_dir),
             llm_client=llm_client,
             missing_threshold=missing_threshold,
+            investigation_budget=investigation_budget,
             schema_hints=schema_hints,
             extra_csv_paths=extra_csv_paths,
         )

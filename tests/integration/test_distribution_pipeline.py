@@ -10,36 +10,17 @@ import pytest
 
 from ds_agent.cli import run_agent
 from ds_agent.llm.fake import FakeLLMClient
+from tests.helpers import no_investigation_llm
 
 FIXTURES_DIR = Path(__file__).parent.parent / "fixtures"
 SIMPLE_CSV = str(FIXTURES_DIR / "simple.csv")
 
-# LLM calls schema inference then distribution analysis, then stops.
-_DISTRIBUTION_RESPONSES = [
-    {
-        "role": "assistant",
-        "content": [
-            {"type": "text", "text": "Running schema inference first."},
-            {"type": "tool_use", "id": "tu_001", "name": "schema_inference", "input": {}},
-        ],
-    },
-    {
-        "role": "assistant",
-        "content": [
-            {"type": "text", "text": "Now computing distributions for numeric columns."},
-            {"type": "tool_use", "id": "tu_002", "name": "distribution_analysis", "input": {}},
-        ],
-    },
-    {
-        "role": "assistant",
-        "content": [{"type": "text", "text": "Analysis complete."}],
-    },
-]
 
-
+# The sweep (Phase A) now runs schema_inference and distribution_analysis
+# itself automatically, so this only needs Phase B to end without a follow-up.
 @pytest.fixture
 def fake_dist_llm() -> FakeLLMClient:
-    return FakeLLMClient(responses=_DISTRIBUTION_RESPONSES)
+    return no_investigation_llm()
 
 
 class TestChartGeneration:

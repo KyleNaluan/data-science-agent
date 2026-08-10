@@ -48,6 +48,20 @@ class TestLoadThresholds:
             rate = data.get("thresholds", {}).get("missing_value_rate", 0.20)
             assert rate == pytest.approx(0.20)
 
+    def test_default_investigation_call_budget(self):
+        cfg = load_thresholds(config_path=Path("nonexistent_config.toml"))
+        assert cfg.investigation_call_budget == 5
+
+    def test_investigation_call_budget_override_via_kwarg(self):
+        cfg = load_thresholds(config_path=Path("nonexistent.toml"), investigation_call_budget=2)
+        assert cfg.investigation_call_budget == 2
+
+    def test_investigation_call_budget_reads_from_toml_file(self, tmp_path):
+        config_file = tmp_path / "test.toml"
+        config_file.write_text("[thresholds]\ninvestigation_call_budget = 3\n", encoding="utf-8")
+        cfg = load_thresholds(config_path=config_file)
+        assert cfg.investigation_call_budget == 3
+
     def test_stricter_threshold_fires_on_more_columns(self):
         # 0.05 threshold should fire on more columns than 0.20
         from pathlib import Path as P

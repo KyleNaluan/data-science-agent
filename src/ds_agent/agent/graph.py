@@ -23,20 +23,30 @@ from ..uncertainty import (
 )
 from .state import AgentState
 
-# Phase B's (D1 stage) closing synthesis. No tool definitions are offered at
-# this stage -- the sweep already ran every tool, and Phase B here is a
-# single bounded call over its projected results. D2 widens this into the
-# bounded hypothesis -> tool -> evidence -> verdict loop; this prompt is
-# superseded there.
-_EXEC_SUMMARY_SYSTEM_PROMPT = """\
-You are a data science agent. A deterministic analysis sweep has already run \
-against this dataset; its results are in the message below.
+# Phase B (ADR-0003, issue D2): the LLM investigates what the sweep found,
+# under a bounded follow-up-call budget, stating a hypothesis before each
+# tool call and a verdict once its evidence comes back. It may only call the
+# tools the sweep already used (ADR-0001 is untouched -- fixed, predefined
+# tools; only *which question to ask next* is the model's decision now).
+_INVESTIGATION_SYSTEM_PROMPT = """\
+You are a data science agent investigating the results of a completed, \
+deterministic exploratory-analysis sweep. The sweep's results are in the \
+message below. You may call the same tools the sweep already used, with \
+arguments of your own choosing, to follow up on something those results \
+raised.
 IMPORTANT: You must never request or reference individual rows of data.
 
-Respond with a 3-5 sentence executive summary for a non-technical stakeholder. \
-Reference specific column names, numeric values, and key findings from the \
-analysis (e.g. skew values, missing rates, notable correlations, suggested \
-transforms). Do not reference individual data rows.
+You have a budget of {remaining} follow-up tool call(s) remaining this run. \
+Before each tool call, state in one sentence what you expect to find (a \
+hypothesis), then call exactly one tool. After a tool call's result comes \
+back, open your next reply with a one-sentence verdict on whether that \
+hypothesis was confirmed, refuted, or inconclusive, citing the evidence.
+
+When you are done investigating, or your budget reaches zero, stop calling \
+tools and respond with a 3-5 sentence executive summary of the sweep and \
+your investigation findings for a non-technical stakeholder. Reference \
+specific column names and numeric values. Do not reference individual \
+data rows.
 """
 
 
@@ -68,6 +78,18 @@ def _extract_reasoning_text(message: dict) -> str:
     content = message.get("content") or []
     texts = [b.get("text", "") for b in content if isinstance(b, dict) and b.get("type") == "text"]
     return " ".join(texts).strip()
+
+
+def _investigation_trace_entry(step: int, investigation: dict) -> dict:
+    return {
+        "step": step,
+        "phase": "investigation",
+        "reasoning": investigation["hypothesis"],
+        "tool_name": investigation["tool_name"],
+        "tool_args": investigation["tool_args"],
+        "tool_output": investigation["evidence"],
+        "verdict": investigation.get("verdict"),
+    }
 
 
 # ---------------------------------------------------------------------------
@@ -431,7 +453,9 @@ def build_graph(
       None → no schema hints applied.
     """
     tool_map: dict[str, Tool] = {t.name: t for t in tools}
+    tool_defs = [t.to_anthropic_def() for t in tools]
     _thresholds = thresholds if thresholds is not None else load_thresholds()
+    _investigation_budget = _thresholds.investigation_call_budget
     _join_tool = JoinKeyInferenceTool()
 
     def ingest(state: AgentState) -> dict:
@@ -490,13 +514,13 @@ def build_graph(
 
         return {
             "df": df,
-            "messages": [],
             "tool_results": {},
             "trace_entries": [],
             "report_model": None,
             "report": "",
             "flagged_assumptions": flagged,
             "executive_summary": None,
+            "investigations": [],
         }
 
     def sweep(state: AgentState) -> dict:
@@ -556,36 +580,130 @@ def build_graph(
         }
 
     def investigate(state: AgentState) -> dict:
-        """Phase B (ADR-0003): the LLM's turn, scoped to the sweep's results.
+        """Phase B (ADR-0003, issue D2): a bounded hypothesis → tool →
+        evidence → verdict loop over the sweep's results.
 
-        D1 stage: a single bounded call synthesizing the executive summary
-        from the sweep's projected output. No tool-calling loop yet — the
-        bounded hypothesis → tool → evidence → verdict loop is issue D2.
+        Investigations may only call the tools the sweep already calls, with
+        arguments the model chooses (ADR-0003) — Phase A's output is not
+        revised, only added to. The budget is a correctness boundary, not
+        only a cost control: when it is exhausted the run proceeds to report
+        assembly with whatever investigations completed, and a proposed but
+        unexecuted call is recorded too, since that is information the
+        reader can act on.
         """
         if llm_client is None:
-            return {"messages": [], "executive_summary": None}
+            return {"investigations": [], "executive_summary": None}
 
+        df = state["df"]
+        schema = state["tool_results"].get("schema_inference")
+        column_types = (
+            {col["name"]: col["inferred_type"] for col in schema.get("columns", [])}
+            if schema else None
+        )
         projected = {
             name: (tool_map[name].to_llm_dict(output) if name in tool_map else output)
             for name, output in state["tool_results"].items()
         }
-        seed_message = _build_investigation_seed_message(
-            state["df"], state["csv_path"], projected
-        )
+        messages = [_build_investigation_seed_message(df, state["csv_path"], projected)]
 
-        try:
-            response = llm_client.complete(
-                system=_EXEC_SUMMARY_SYSTEM_PROMPT,
-                messages=[seed_message],
-                tools=[],
+        investigations: list[dict] = []
+        trace_entries: list[dict] = []
+        step_base = len(state["trace_entries"])
+        calls_used = 0
+        pending: dict | None = None
+        executive_summary_text: str | None = None
+
+        while True:
+            remaining = _investigation_budget - calls_used
+            try:
+                response = llm_client.complete(
+                    system=_INVESTIGATION_SYSTEM_PROMPT.format(remaining=remaining),
+                    messages=messages,
+                    tools=tool_defs,
+                )
+            except Exception:
+                # ADR-0003: a provider outage degrades the report, it does
+                # not fail the run. Investigations already completed stand.
+                break
+
+            messages.append(response)
+            text = _extract_reasoning_text(response)
+            tool_use_blocks = _extract_tool_use_blocks(response)
+
+            if pending is not None:
+                investigations.append({**pending, "verdict": text or "(no verdict stated)"})
+                trace_entries.append(
+                    _investigation_trace_entry(step_base + len(trace_entries) + 1, investigations[-1])
+                )
+                pending = None
+
+            if not tool_use_blocks:
+                executive_summary_text = text or None
+                break
+
+            if remaining <= 0:
+                # The budget is exhausted: don't execute, but record what was
+                # proposed — "the agent wanted to check this and ran out of
+                # budget" is information the reader can act on (ADR-0003).
+                for block in tool_use_blocks:
+                    unexecuted = {
+                        "hypothesis": text or "(no hypothesis stated)",
+                        "tool_name": block["name"],
+                        "tool_args": block.get("input") or {},
+                        "evidence": None,
+                        "verdict": None,
+                        "executed": False,
+                    }
+                    investigations.append(unexecuted)
+                    trace_entries.append(
+                        _investigation_trace_entry(step_base + len(trace_entries) + 1, unexecuted)
+                    )
+                break
+
+            # One investigation per turn — "before each call" is singular in
+            # ADR-0003; a turn proposing several calls only spends the
+            # budget on, and gets a verdict on, the first.
+            block = tool_use_blocks[0]
+            tool = tool_map.get(block["name"])
+            args = dict(block.get("input") or {})
+            if column_types is not None:
+                args.setdefault("column_types", column_types)
+
+            if tool is None:
+                evidence: dict = {"error": f"Unknown tool: {block['name']}"}
+            else:
+                evidence = tool.to_llm_dict(tool.run(df, **args))
+
+            calls_used += 1
+            pending = {
+                "hypothesis": text or "(no hypothesis stated)",
+                "tool_name": block["name"],
+                "tool_args": block.get("input") or {},
+                "evidence": evidence,
+                "executed": True,
+            }
+            messages.append({
+                "role": "user",
+                "content": [{
+                    "type": "tool_result",
+                    "tool_use_id": block["id"],
+                    "content": json.dumps(evidence, default=str),
+                }],
+            })
+
+        if pending is not None:
+            # The loop exited (provider outage) before the model could give
+            # this investigation's verdict — still recorded, just unresolved.
+            investigations.append({**pending, "verdict": None})
+            trace_entries.append(
+                _investigation_trace_entry(step_base + len(trace_entries) + 1, investigations[-1])
             )
-        except Exception:
-            # ADR-0003: a provider outage degrades the report (no executive
-            # summary), it does not fail the run.
-            return {"messages": [seed_message], "executive_summary": None}
 
-        text = _extract_reasoning_text(response)
-        return {"messages": [seed_message, response], "executive_summary": text or None}
+        return {
+            "investigations": investigations,
+            "trace_entries": trace_entries,
+            "executive_summary": executive_summary_text,
+        }
 
     def report_assembly(state: AgentState) -> dict:
         # The model is the report; markdown is one view of it. It stays in
