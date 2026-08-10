@@ -406,15 +406,10 @@ class TestGraphPopulatesTheModel:
 
         csv = tmp_path / "in.csv"
         pd.DataFrame({"age": [1, 2, 3], "name": ["a", "b", "c"]}).to_csv(csv, index=False)
+        # Phase A (the sweep) runs schema_inference itself now — the LLM only
+        # sees Phase B, a single bounded call over the sweep's results.
         client = FakeLLMClient(
             responses=[
-                {
-                    "role": "assistant",
-                    "content": [
-                        {"type": "text", "text": "Running schema inference."},
-                        {"type": "tool_use", "id": "t1", "name": "schema_inference", "input": {}},
-                    ],
-                },
                 {"role": "assistant", "content": [{"type": "text", "text": "Two columns, no gaps."}]},
             ]
         )

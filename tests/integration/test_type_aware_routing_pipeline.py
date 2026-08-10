@@ -187,4 +187,7 @@ class TestFlagColumnEndToEnd:
 
         assert "| returned | boolean |" in body
         assert "returned" not in _distribution_columns(out)
-        assert "returned" not in body.split("## Feature Engineering", 1)[1]
+        # Model Readiness legitimately mentions 'returned' as a classification
+        # target candidate — bound the slice to Feature Engineering itself.
+        feature_section = body.split("## Feature Engineering", 1)[1].split("## Model Readiness", 1)[0]
+        assert "returned" not in feature_section

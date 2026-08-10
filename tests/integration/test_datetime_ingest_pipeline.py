@@ -123,7 +123,9 @@ class TestOrderDateContradictionFixed:
             interactive=False,
         )
         body = (out / "report.md").read_text(encoding="utf-8")
-        distributions = body.split("## Distributions", 1)[1].split("## Correlations", 1)[0]
+        # Temporal Profile legitimately mentions order_date — bound the slice
+        # to Distributions itself (Categorical Profile follows it).
+        distributions = body.split("## Distributions", 1)[1].split("## Categorical Profile", 1)[0]
         assert "order_date" not in distributions
 
     def test_ingested_dataframe_carries_real_datetime_dtype(self, tmp_path):

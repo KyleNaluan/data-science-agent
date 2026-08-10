@@ -119,6 +119,7 @@ def run_agent(
         "report": "",
         "flagged_assumptions": [],
         "extra_csv_paths": extra_csv_paths or [],
+        "executive_summary": None,
     }
     return compiled.invoke(initial_state)
 

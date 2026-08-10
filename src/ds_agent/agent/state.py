@@ -17,3 +17,4 @@ class AgentState(TypedDict):
     report: str
     flagged_assumptions: Annotated[list[dict], operator.add]
     extra_csv_paths: list[str]  # additional CSVs for multi-CSV join (issue #8)
+    executive_summary: str | None  # Phase B's closing synthesis (ADR-0003)
