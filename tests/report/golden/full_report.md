@@ -27,6 +27,10 @@ The dataset is small but usable; two columns carry heavy skew.
 - **ambiguous_join_key**: proceeded with best join candidate (id↔user_id)
 - **some_future_trigger**: assumed `default_value`
 
+### Top Values
+
+- **category**: cat_01 (1), cat_02 (1), cat_03 (1), cat_04 (1), cat_05 (1), cat_06 (1), cat_07 (1), cat_08 (1), cat_09 (1), cat_10 (1)
+
 
 ## Distributions
 

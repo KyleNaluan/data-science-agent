@@ -128,6 +128,11 @@ class ColumnProfile:
     missing_count: int | None = None
     missing_rate: float | None = None
     imputation_recommendation: str = ""
+    # Populated by schema_inference for categorical/boolean columns only
+    # (issue #27); empty for every other type. Ordered most-frequent first,
+    # already truncated to the tool's top-N -- this is a view, not a place
+    # to re-rank or re-truncate it.
+    top_value_counts: dict[str, int] = field(default_factory=dict)
     findings: tuple[Finding, ...] = ()
 
 
