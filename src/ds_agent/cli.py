@@ -14,6 +14,7 @@ import typer
 from .agent.graph import build_graph
 from .config import load_thresholds
 from .llm.base import LLMClient
+from .llm.roles import LLMClientMap
 from .tools.categorical_profile import CategoricalProfileTool
 from .tools.correlation import CorrelationTool
 from .tools.distribution import DistributionTool
@@ -70,10 +71,26 @@ def _build_llm_client(provider: str | None) -> LLMClient:
         )
 
 
+def _build_llm_clients(provider: str | None, narrator_provider: str | None) -> LLMClientMap:
+    """Build the per-role client map (issue D5).
+
+    `provider` selects the investigator (Phase B's hypothesis loop, issue
+    D2). `narrator_provider` selects the narrator (per-section prose, issue
+    D4); omitted, it reuses the investigator's own client instance -- the
+    sensible default (a cheap orchestrator can also be the narrator when
+    nothing better is configured). A distinct value builds a second client,
+    e.g. a cheap model for investigation and a stronger one for narrative
+    synthesis (the split the spec recommends).
+    """
+    investigator = _build_llm_client(provider)
+    narrator = investigator if narrator_provider is None else _build_llm_client(narrator_provider)
+    return LLMClientMap(investigator=investigator, narrator=narrator)
+
+
 def run_agent(
     csv_path: str,
     output_dir: str,
-    llm_client: LLMClient | None,
+    llm_client: LLMClient | LLMClientMap | None,
     interactive: bool | None = None,
     missing_threshold: float | None = None,
     investigation_budget: int | None = None,
@@ -92,7 +109,8 @@ def run_agent(
     can substitute any conforming implementation without touching the graph.
     llm_client may be None: the sweep (Phase A) still runs and produces a
     complete report, just with no investigation findings and no executive
-    summary (ADR-0003).
+    summary (ADR-0003). llm_client may also be an `LLMClientMap` (issue D5)
+    to configure both roles from a single argument.
 
     interactive controls uncertainty checkpoints:
       None  → auto-detect via sys.stdin.isatty()
@@ -153,6 +171,15 @@ def analyze(
         "--provider", "-p",
         help="LLM provider: 'anthropic' or 'groq'. Auto-detected from .env if omitted.",
     ),
+    narrator_provider: Optional[str] = typer.Option(
+        None,
+        "--narrator-provider",
+        help=(
+            "LLM provider for per-section narrative synthesis (issue D4). "
+            "Defaults to the same provider as --provider -- pass a different "
+            "one for a cheap investigator / better narrator split."
+        ),
+    ),
     missing_threshold: Optional[float] = typer.Option(
         None,
         "--missing-threshold",
@@ -209,20 +236,25 @@ def analyze(
     extra_csv_paths = [str(p) for p in (extra_csv or [])]
 
     try:
-        llm_client = _build_llm_client(provider)
+        llm_clients = _build_llm_clients(provider, narrator_provider)
     except RuntimeError as exc:
         typer.echo(f"Error: {exc}", err=True)
         raise typer.Exit(1)
 
-    provider_name = llm_client.__class__.__name__
-    typer.echo(f"Provider: {provider_name}")
+    investigator_name = llm_clients.investigator.__class__.__name__
+    narrator_name = llm_clients.narrator.__class__.__name__
+    if llm_clients.narrator is llm_clients.investigator:
+        typer.echo(f"Provider: {investigator_name} (investigator + narrator)")
+    else:
+        typer.echo(f"Provider: {investigator_name} (investigator), {narrator_name} (narrator)")
     typer.echo(f"Analyzing {csv_path} -> {output_dir}")
 
     try:
         run_agent(
             csv_path=str(csv_path),
             output_dir=str(output_dir),
-            llm_client=llm_client,
+            llm_client=llm_clients.investigator,
+            narrator_client=llm_clients.narrator,
             missing_threshold=missing_threshold,
             investigation_budget=investigation_budget,
             schema_hints=schema_hints,

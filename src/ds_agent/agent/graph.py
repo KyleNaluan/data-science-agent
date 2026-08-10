@@ -10,6 +10,7 @@ from langgraph.graph import END, StateGraph
 
 from ..config import ThresholdConfig, load_thresholds
 from ..llm.base import LLMClient
+from ..llm.roles import LLMClientMap
 from ..report.builder import build_report_model
 from ..report.model import (
     SECTION_CATEGORICAL_PROFILE,
@@ -550,7 +551,7 @@ def _generate_correlation_heatmap(corr_data: dict, charts_dir: Path) -> None:
 # ---------------------------------------------------------------------------
 
 def build_graph(
-    llm_client: LLMClient | None,
+    llm_client: LLMClient | LLMClientMap | None,
     tools: list[Tool],
     interactive: bool | None = None,
     thresholds: ThresholdConfig | None = None,
@@ -567,10 +568,11 @@ def build_graph(
     with zero LLM calls (issue D1). investigate is Phase B: the LLM's turn,
     scoped to what the sweep found (issue D2).
 
-    llm_client: None runs the sweep with no LLM phase at all -- the report is
-      still complete, just without an executive summary or investigation
-      findings (ADR-0003's "the model becomes an enhancement, not a
-      dependency").
+    llm_client: the investigator (Phase B). Either a bare `LLMClient`, an
+      `LLMClientMap` (issue D5), or None. None runs the sweep with no LLM
+      phase at all -- the report is still complete, just without an
+      executive summary or investigation findings (ADR-0003's "the model
+      becomes an enhancement, not a dependency").
 
     interactive controls the uncertainty checkpoint behaviour:
       None  → auto-detect via sys.stdin.isatty() at runtime
@@ -584,14 +586,23 @@ def build_graph(
       None → no schema hints applied.
 
     narrator_client: LLMClient used for per-section narrative synthesis
-      (issue D4). None (the default) disables narration entirely -- every
-      narratable section keeps the deterministic lead report.builder always
-      computes, and report_assembly makes zero extra LLM calls. Narration is
-      opt-in rather than reusing llm_client automatically: a caller who only
-      configured one client for investigation should not silently pay for N
-      more calls per run. D5's per-role client map is what makes "reuse the
-      same client for both roles" a one-line, deliberate choice.
+      (issue D4). Resolution order: this parameter, if given, always wins;
+      otherwise, if `llm_client` is an `LLMClientMap`, its `.narrator` is
+      used (defaulting to its `.investigator` when the map itself didn't
+      specify one — issue D5's "a single injected client continues to work
+      for both roles" default); otherwise narration is disabled. A bare
+      `llm_client` (the pre-D5 call shape almost every test and caller
+      still uses) therefore keeps narration off by default and makes zero
+      extra LLM calls, exactly as issue D4 shipped it — reusing a single
+      client for both roles is an explicit `LLMClientMap`, not implicit.
     """
+    if isinstance(llm_client, LLMClientMap):
+        _investigator = llm_client.investigator
+        _narrator = narrator_client if narrator_client is not None else llm_client.narrator
+    else:
+        _investigator = llm_client
+        _narrator = narrator_client
+
     tool_map: dict[str, Tool] = {t.name: t for t in tools}
     tool_defs = [t.to_anthropic_def() for t in tools]
     _thresholds = thresholds if thresholds is not None else load_thresholds()
@@ -731,7 +742,7 @@ def build_graph(
         unexecuted call is recorded too, since that is information the
         reader can act on.
         """
-        if llm_client is None:
+        if _investigator is None:
             return {"investigations": [], "executive_summary": None}
 
         df = state["df"]
@@ -756,7 +767,7 @@ def build_graph(
         while True:
             remaining = _investigation_budget - calls_used
             try:
-                response = llm_client.complete(
+                response = _investigator.complete(
                     system=_INVESTIGATION_SYSTEM_PROMPT.format(remaining=remaining),
                     messages=messages,
                     tools=tool_defs,
@@ -859,7 +870,7 @@ def build_graph(
         # Issue D4: replaces each narratable section's deterministic lead
         # with an LLM-authored one when a narrator is configured; a no-op
         # (and zero extra LLM calls) when it is not.
-        model = _apply_section_narratives(narrator_client, model)
+        model = _apply_section_narratives(_narrator, model)
         return {"report_model": model, "report": render_report(model)}
 
     def deliver(state: AgentState) -> dict:
