@@ -12,11 +12,15 @@ import pandas as pd
 import pytest
 
 from ds_agent.tools.base import select_categorical_columns, select_numeric_columns
+from ds_agent.tools.categorical_profile import CategoricalProfileTool
 from ds_agent.tools.correlation import CorrelationTool
 from ds_agent.tools.distribution import DistributionTool
 from ds_agent.tools.feature_suggestion import FeatureSuggestionTool
+from ds_agent.tools.group_comparison import GroupComparisonTool
+from ds_agent.tools.model_readiness import ModelReadinessTool
 from ds_agent.tools.outlier import OutlierTool
 from ds_agent.tools.schema_inference import infer_schema
+from ds_agent.tools.temporal_profile import TemporalProfileTool
 
 
 def _types(df: pd.DataFrame) -> dict[str, str]:
@@ -150,6 +154,31 @@ class TestToolsHonourTypes:
         result = DistributionTool().run(flag_and_id_df, column_types=types)
         assert {c["column"] for c in result["columns"]} == {"order_value", "quantity"}
         assert all(c["sample_count"] > 0 for c in result["columns"])
+
+    def test_categorical_profile_skips_ids_flags_and_measurements(self, flag_and_id_df, types):
+        result = CategoricalProfileTool().run(flag_and_id_df, column_types=types)
+        assert {c["column"] for c in result["columns"]} == {"region"}
+
+    def test_group_comparison_skips_identifier_as_numeric(self, flag_and_id_df, types):
+        result = GroupComparisonTool().run(flag_and_id_df, column_types=types)
+        numeric_used = {c["numeric"] for c in result["comparisons"]}
+        assert "order_id" not in numeric_used
+
+    def test_model_readiness_treats_identifier_as_neither_target_type(self, flag_and_id_df, types):
+        result = ModelReadinessTool().run(flag_and_id_df, column_types=types)
+        candidate_columns = {t["column"] for t in result["target_candidates"]}
+        assert "order_id" not in candidate_columns
+
+    def test_temporal_profile_only_analyses_datetime_columns(self):
+        df = pd.DataFrame({
+            "order_date": pd.date_range("2024-01-01", periods=30, freq="D"),
+            "amount": range(30),
+            "region": ["a", "b"] * 15,
+        })
+        types = _types(df)
+        assert types["order_date"] == "datetime"
+        result = TemporalProfileTool().run(df, column_types=types)
+        assert {c["column"] for c in result["columns"]} == {"order_date"}
 
 
 class TestBackwardCompatibility:

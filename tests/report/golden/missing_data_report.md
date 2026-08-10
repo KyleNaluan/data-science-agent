@@ -74,6 +74,28 @@ _Not yet analyzed in this run._
 ![salary outliers](charts/salary_outliers.png)
 
 
+## Categorical Profile
+
+### name
+
+**name** (n=20) has 20 level(s); **Alice** dominates at 5.0% (imbalance ratio 1.0x); 0 rare level(s) (<1% share); distribution is well-balanced (entropy=1.00).
+- Unique levels: 20 | Imbalance ratio: 1.00x | Rare levels: 0 | Entropy: 1.00
+
+**Value counts:** Alice (1), Bob (1), Carol (1), Dave (1), Eve (1), Frank (1), Grace (1), Hank (1), Iris (1), Jack (1), Karen (1), Leo (1), Mary (1), Nick (1), Olivia (1), Pete (1), Quinn (1), Rose (1), Sam (1), Tina (1)
+
+### notes
+
+**notes** (n=1) has 1 level(s); **A note** dominates at 100.0% (imbalance ratio 1.0x); 0 rare level(s) (<1% share); distribution is highly imbalanced (entropy=0.00).
+- Unique levels: 1 | Imbalance ratio: 1.00x | Rare levels: 0 | Entropy: 0.00
+
+**Value counts:** A note (1)
+
+
+## Temporal Profile
+
+_No datetime columns found for temporal analysis._
+
+
 ## Correlations
 
 ### Notable Relationships
@@ -90,9 +112,28 @@ _Not yet analyzed in this run._
 | **age** |0.333|1.000|-0.288|
 | **salary** |0.058|-0.288|1.000|
 
+## Group Comparisons
+
+_No valid numeric/categorical pairs found for group comparison._
+
+
 ## Feature Engineering Recommendations
 
 ### High Priority
 
 - **Encoding** — **name**: 'name' has high cardinality (20 unique values); one-hot encoding would produce many sparse columns — consider target encoding, ordinal encoding, or embeddings
+
+
+## Model Readiness
+
+3 target candidate(s), 0 leakage suspect(s), 0 multicollinearity cluster(s), 0 cardinality risk(s), 0 class imbalance flag(s). Complete-case retention: 5.0% (1/20 rows survive listwise deletion).
+
+### Target Candidates
+
+- **id** — possible regression target (high variance, CV=0.56)
+  - Coefficient of variation: 0.56
+- **age** — possible regression target (high variance, CV=0.11)
+  - Coefficient of variation: 0.11
+- **salary** — possible regression target (high variance, CV=0.06)
+  - Coefficient of variation: 0.06
 

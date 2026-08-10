@@ -15,10 +15,26 @@ _Not yet analyzed in this run._
 
 _Not yet analyzed in this run._
 
+## Categorical Profile
+
+_Not yet analyzed in this run._
+
+## Temporal Profile
+
+_Not yet analyzed in this run._
+
 ## Correlations
 
 _Not yet analyzed in this run._
 
+## Group Comparisons
+
+_Not yet analyzed in this run._
+
 ## Feature Engineering Recommendations
+
+_Not yet analyzed in this run._
+
+## Model Readiness
 
 _Not yet analyzed in this run._

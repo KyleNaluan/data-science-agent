@@ -10,15 +10,25 @@ from __future__ import annotations
 
 from .model import (
     FEATURE_PRIORITIES,
+    GROUP_CARDINALITY_RISK,
+    GROUP_CLASS_BALANCE,
     GROUP_FLAGGED_ASSUMPTIONS,
     GROUP_FLAGGED_COLUMNS,
+    GROUP_LEAKAGE_SUSPECTS,
+    GROUP_MULTICOLLINEARITY,
     GROUP_NOTABLE_CORRELATIONS,
+    GROUP_TARGET_CANDIDATES,
+    MODEL_READINESS_GROUPS,
     PLACEHOLDER,
+    SECTION_CATEGORICAL_PROFILE,
     SECTION_CORRELATIONS,
     SECTION_DISTRIBUTIONS,
     SECTION_EXECUTIVE_SUMMARY,
     SECTION_FEATURE_ENGINEERING,
+    SECTION_GROUP_COMPARISONS,
+    SECTION_MODEL_READINESS,
     SECTION_SCORECARD,
+    SECTION_TEMPORAL_PROFILE,
     ColumnProfile,
     ReportModel,
     SectionBody,
@@ -32,6 +42,14 @@ _PRIORITY_HEADINGS = {
     "high": "High Priority",
     "medium": "Medium Priority",
     "low": "Low Priority",
+}
+
+_READINESS_HEADINGS = {
+    GROUP_TARGET_CANDIDATES: "Target Candidates",
+    GROUP_LEAKAGE_SUSPECTS: "Leakage Suspects",
+    GROUP_MULTICOLLINEARITY: "Multicollinearity Clusters",
+    GROUP_CARDINALITY_RISK: "Cardinality Risk",
+    GROUP_CLASS_BALANCE: "Class Balance",
 }
 
 
@@ -112,7 +130,14 @@ def _render_data_quality_scorecard(section: SectionBody, model: ReportModel) -> 
     return "\n".join(lines) + "\n"
 
 
-def _render_distributions(section: SectionBody, model: ReportModel) -> str:
+def _render_columns_as_findings(section: SectionBody) -> str:
+    """Shared body for sections that are just a list of per-column findings.
+
+    Distributions, Temporal Profile, and Group Comparisons all present as one
+    `### <name>` block per `ColumnProfile` with its findings underneath —
+    only the empty-state text and, for Categorical Profile, an extra value-
+    counts line differ.
+    """
     if not section.columns:
         return section.empty_text
 
@@ -120,6 +145,10 @@ def _render_distributions(section: SectionBody, model: ReportModel) -> str:
     for col in section.columns:
         lines.extend(_render_column_findings(col))
     return "\n".join(lines)
+
+
+def _render_distributions(section: SectionBody, model: ReportModel) -> str:
+    return _render_columns_as_findings(section)
 
 
 def _render_column_findings(col: ColumnProfile) -> list[str]:
@@ -133,6 +162,51 @@ def _render_column_findings(col: ColumnProfile) -> list[str]:
             lines.append(finding.chart.to_markdown())
             lines.append("")
     return lines
+
+
+def _render_categorical_profile(section: SectionBody, model: ReportModel) -> str:
+    if not section.columns:
+        return section.empty_text
+
+    lines: list[str] = []
+    for col in section.columns:
+        lines.extend(_render_column_findings(col))
+        if col.top_value_counts:
+            pairs = ", ".join(f"{v} ({n})" for v, n in col.top_value_counts.items())
+            lines.append(f"**Value counts:** {pairs}")
+            lines.append("")
+    return "\n".join(lines)
+
+
+def _render_temporal_profile(section: SectionBody, model: ReportModel) -> str:
+    return _render_columns_as_findings(section)
+
+
+def _render_group_comparisons(section: SectionBody, model: ReportModel) -> str:
+    return _render_columns_as_findings(section)
+
+
+def _render_model_readiness(section: SectionBody, model: ReportModel) -> str:
+    if not section.lead and not section.groups:
+        return section.empty_text
+
+    lines: list[str] = []
+    if section.lead:
+        lines.append(section.lead)
+        lines.append("")
+
+    for key in MODEL_READINESS_GROUPS:
+        group = section.group(key)
+        if not group or not group.findings:
+            continue
+        lines.append(f"### {_READINESS_HEADINGS[key]}\n")
+        for finding in group.findings:
+            lines.append(f"- {finding.text}")
+            if finding.detail:
+                lines.append(f"  {finding.detail}")
+        lines.append("")
+
+    return "\n".join(lines)
 
 
 def _render_correlations(section: SectionBody, model: ReportModel) -> str:
@@ -181,8 +255,12 @@ _SECTION_RENDERERS = {
     SECTION_EXECUTIVE_SUMMARY: _render_executive_summary,
     SECTION_SCORECARD: _render_data_quality_scorecard,
     SECTION_DISTRIBUTIONS: _render_distributions,
+    SECTION_CATEGORICAL_PROFILE: _render_categorical_profile,
+    SECTION_TEMPORAL_PROFILE: _render_temporal_profile,
     SECTION_CORRELATIONS: _render_correlations,
+    SECTION_GROUP_COMPARISONS: _render_group_comparisons,
     SECTION_FEATURE_ENGINEERING: _render_feature_engineering,
+    SECTION_MODEL_READINESS: _render_model_readiness,
 }
 
 

@@ -20,12 +20,16 @@ import pytest
 
 from ds_agent.report.builder import build_report_model
 from ds_agent.report.renderer import render_report
+from ds_agent.tools.categorical_profile import CategoricalProfileTool
 from ds_agent.tools.correlation import CorrelationTool
 from ds_agent.tools.distribution import DistributionTool
 from ds_agent.tools.feature_suggestion import FeatureSuggestionTool
+from ds_agent.tools.group_comparison import GroupComparisonTool
 from ds_agent.tools.missing_value import MissingValueTool
+from ds_agent.tools.model_readiness import ModelReadinessTool
 from ds_agent.tools.outlier import OutlierTool
 from ds_agent.tools.schema_inference import SchemaInferenceTool
+from ds_agent.tools.temporal_profile import TemporalProfileTool
 
 FIXTURES_DIR = Path(__file__).parent.parent / "fixtures"
 GOLDEN_DIR = Path(__file__).parent / "golden"
@@ -86,7 +90,11 @@ def _full_tool_results(df: pd.DataFrame) -> dict:
         "distribution_analysis": DistributionTool().run(df, column_types=column_types),
         "outlier_detection": OutlierTool().run(df, column_types=column_types),
         "correlation_analysis": CorrelationTool().run(df, column_types=column_types),
+        "categorical_profile": CategoricalProfileTool().run(df, column_types=column_types),
+        "temporal_profile": TemporalProfileTool().run(df, column_types=column_types),
+        "group_comparison": GroupComparisonTool().run(df, column_types=column_types),
         "feature_suggestion": FeatureSuggestionTool().run(df, column_types=column_types),
+        "model_readiness": ModelReadinessTool().run(df, column_types=column_types),
     }
 
 

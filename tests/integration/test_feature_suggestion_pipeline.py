@@ -56,7 +56,9 @@ class TestFeatureEngineeringSectionPopulated:
             interactive=False,
         )
         content = (tmp_path / "report.md").read_text(encoding="utf-8")
-        feat_section = content.split("## Feature Engineering Recommendations")[1]
+        feat_section = content.split("## Feature Engineering Recommendations")[1].split(
+            "## Model Readiness"
+        )[0]
         assert "_Not yet analyzed in this run._" not in feat_section
 
     def test_section_contains_suggestion_for_price(self, tmp_path):
@@ -114,7 +116,7 @@ class TestFeatureEngineeringSectionPopulated:
         feat_section = content.split("## Feature Engineering Recommendations")[1]
         assert "r=" in feat_section
 
-    def test_all_five_sections_present(self, tmp_path):
+    def test_all_sections_present(self, tmp_path):
         run_agent(
             csv_path=FEAT_CSV,
             output_dir=str(tmp_path),
@@ -126,8 +128,12 @@ class TestFeatureEngineeringSectionPopulated:
             "## Executive Summary",
             "## Data Quality Scorecard",
             "## Distributions",
+            "## Categorical Profile",
+            "## Temporal Profile",
             "## Correlations",
+            "## Group Comparisons",
             "## Feature Engineering Recommendations",
+            "## Model Readiness",
         ]:
             assert section in content
 

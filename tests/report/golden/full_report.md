@@ -71,6 +71,21 @@ The dataset is small but usable; two columns carry heavy skew.
 ![b outliers](charts/b_outliers.png)
 
 
+## Categorical Profile
+
+### category
+
+**category** (n=20) has 20 level(s); **cat_01** dominates at 5.0% (imbalance ratio 1.0x); 0 rare level(s) (<1% share); distribution is well-balanced (entropy=1.00).
+- Unique levels: 20 | Imbalance ratio: 1.00x | Rare levels: 0 | Entropy: 1.00
+
+**Value counts:** cat_01 (1), cat_02 (1), cat_03 (1), cat_04 (1), cat_05 (1), cat_06 (1), cat_07 (1), cat_08 (1), cat_09 (1), cat_10 (1), cat_11 (1), cat_12 (1), cat_13 (1), cat_14 (1), cat_15 (1), cat_16 (1), cat_17 (1), cat_18 (1), cat_19 (1), cat_20 (1)
+
+
+## Temporal Profile
+
+_No datetime columns found for temporal analysis._
+
+
 ## Correlations
 
 ### Notable Relationships
@@ -89,6 +104,11 @@ The dataset is small but usable; two columns carry heavy skew.
 | **a** |0.709|1.000|1.000|
 | **b** |0.709|1.000|1.000|
 
+## Group Comparisons
+
+_No valid numeric/categorical pairs found for group comparison._
+
+
 ## Feature Engineering Recommendations
 
 ### High Priority
@@ -101,4 +121,27 @@ The dataset is small but usable; two columns carry heavy skew.
 - **Interaction Term** — **price** × **a**: 'price' and 'a' are strongly positively correlated (r=0.709); consider an interaction term or investigate multicollinearity before including both in a model
 - **Interaction Term** — **price** × **b**: 'price' and 'b' are strongly positively correlated (r=0.709); consider an interaction term or investigate multicollinearity before including both in a model
 - **Interaction Term** — **a** × **b**: 'a' and 'b' are strongly positively correlated (r=1.000); consider an interaction term or investigate multicollinearity before including both in a model
+
+
+## Model Readiness
+
+3 target candidate(s), 2 leakage suspect(s), 1 multicollinearity cluster(s), 0 cardinality risk(s), 0 class imbalance flag(s). Complete-case retention: 100.0% (20/20 rows survive listwise deletion).
+
+### Target Candidates
+
+- **price** — possible regression target (high variance, CV=1.98)
+  - Coefficient of variation: 1.98
+- **a** — possible regression target (high variance, CV=0.56)
+  - Coefficient of variation: 0.56
+- **b** — possible regression target (high variance, CV=0.54)
+  - Coefficient of variation: 0.54
+
+### Leakage Suspects
+
+- **b** is nearly identical to candidate target **a** (r=1.000) — check for label leakage before training
+- **a** is nearly identical to candidate target **b** (r=1.000) — check for label leakage before training
+
+### Multicollinearity Clusters
+
+- **a**, **b** are highly intercorrelated (max |r|=1.000) — consider dropping or combining before modeling
 

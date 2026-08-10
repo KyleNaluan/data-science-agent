@@ -44,9 +44,34 @@ _Not yet analyzed in this run._
 ![revenue outliers](charts/revenue_outliers.png)
 
 
+## Categorical Profile
+
+### region
+
+**region** (n=500) has 4 level(s); **South** dominates at 28.8% (imbalance ratio 1.4x); 0 rare level(s) (<1% share); distribution is well-balanced (entropy=1.00).
+- Unique levels: 4 | Imbalance ratio: 1.37x | Rare levels: 0 | Entropy: 1.00
+
+**Value counts:** South (144), North (126), East (125), West (105)
+
+
+## Temporal Profile
+
+_No datetime columns found for temporal analysis._
+
+
 ## Correlations
 
 _Not enough numeric columns for correlation analysis._
+
+
+## Group Comparisons
+
+### revenue by region
+
+**revenue** varies by **region** (η²=0.012, small effect; the groups mostly overlap): highest in **East** (mean=2619.46, n=125), lowest in **North** (mean=2197.24, n=126).
+- η²=0.012 (small effect) | Groups: 4
+
+![revenue by region](charts/revenue_by_region.png)
 
 
 ## Feature Engineering Recommendations
@@ -54,4 +79,16 @@ _Not enough numeric columns for correlation analysis._
 ### Low Priority
 
 - **Encoding** — **region**: 'region' is a low-cardinality categorical (4 unique values); one-hot encoding is appropriate
+
+
+## Model Readiness
+
+2 target candidate(s), 0 leakage suspect(s), 0 multicollinearity cluster(s), 0 cardinality risk(s), 0 class imbalance flag(s). Complete-case retention: 100.0% (500/500 rows survive listwise deletion).
+
+### Target Candidates
+
+- **region** — possible classification target (4 levels)
+  - Unique levels: 4
+- **revenue** — possible regression target (high variance, CV=0.59)
+  - Coefficient of variation: 0.59
 

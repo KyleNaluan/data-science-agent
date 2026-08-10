@@ -40,15 +40,19 @@ class TestFullPipelineSmoke:
         run_agent(csv_path=SIMPLE_CSV, output_dir=str(tmp_path), llm_client=fake_llm)
         assert (tmp_path / "trace.jsonl").exists()
 
-    def test_report_has_all_five_sections(self, tmp_path, fake_llm):
+    def test_report_has_all_sections(self, tmp_path, fake_llm):
         run_agent(csv_path=SIMPLE_CSV, output_dir=str(tmp_path), llm_client=fake_llm)
         content = (tmp_path / "report.md").read_text(encoding="utf-8")
         for section in [
             "## Executive Summary",
             "## Data Quality Scorecard",
             "## Distributions",
+            "## Categorical Profile",
+            "## Temporal Profile",
             "## Correlations",
+            "## Group Comparisons",
             "## Feature Engineering Recommendations",
+            "## Model Readiness",
         ]:
             assert section in content, f"Missing section: {section}"
 
@@ -121,7 +125,11 @@ class TestFakeLLMUsedExclusively:
             "## Executive Summary",
             "## Data Quality Scorecard",
             "## Distributions",
+            "## Categorical Profile",
+            "## Temporal Profile",
             "## Correlations",
+            "## Group Comparisons",
             "## Feature Engineering Recommendations",
+            "## Model Readiness",
         ]:
             assert section in content

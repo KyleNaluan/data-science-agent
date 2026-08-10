@@ -14,13 +14,17 @@ import typer
 from .agent.graph import build_graph
 from .config import load_thresholds
 from .llm.base import LLMClient
+from .tools.categorical_profile import CategoricalProfileTool
 from .tools.correlation import CorrelationTool
 from .tools.distribution import DistributionTool
 from .tools.feature_suggestion import FeatureSuggestionTool
+from .tools.group_comparison import GroupComparisonTool
 from .tools.missing_value import MissingValueTool
+from .tools.model_readiness import ModelReadinessTool
 from .tools.outlier import OutlierTool
 from .tools.schema_file_parser import parse_schema_file
 from .tools.schema_inference import SchemaInferenceTool
+from .tools.temporal_profile import TemporalProfileTool
 
 app = typer.Typer(help="Data science agent -- EDA + report generation.")
 
@@ -30,7 +34,11 @@ _DEFAULT_TOOLS = [
     DistributionTool(),
     OutlierTool(),
     CorrelationTool(),
+    CategoricalProfileTool(),
+    TemporalProfileTool(),
+    GroupComparisonTool(),
     FeatureSuggestionTool(),
+    ModelReadinessTool(),
 ]
 
 

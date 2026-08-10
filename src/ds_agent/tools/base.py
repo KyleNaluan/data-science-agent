@@ -51,6 +51,45 @@ def select_categorical_columns(
     return df.select_dtypes(include=["str", "object", "category"]).columns.tolist()
 
 
+def select_datetime_columns(
+    df: pd.DataFrame,
+    column_types: dict[str, str] | None = None,
+) -> list[str]:
+    """Choose the columns a temporal analysis should run over.
+
+    With `column_types`, `inferred_type == "datetime"` decides — the same
+    types `uncertainty_check` may have corrected are what routes here, not a
+    dtype guess. Without it, fall back to pandas' own datetime64 dtype, which
+    is reliable now that `parse_datetime_columns` runs at ingest (issue #26)
+    and date-like string columns arrive as real `datetime64` values.
+    """
+    if column_types is not None:
+        return [c for c in df.columns if column_types.get(c) == "datetime"]
+    return df.select_dtypes(include=["datetime64"]).columns.tolist()
+
+
+def select_groupable_columns(
+    df: pd.DataFrame,
+    column_types: dict[str, str] | None = None,
+) -> list[str]:
+    """Choose the columns a group-by analysis can split on.
+
+    Categorical columns are the obvious case; boolean flags are included too
+    — a 0/1 column is the most natural two-group split there is, and
+    `group_comparison` would otherwise miss it entirely (schema_inference
+    routes flags to "boolean", not "categorical" — see `_is_binary_flag`).
+
+    Without `column_types` the fallback is object/category dtype plus bool,
+    which is the same dtype union the typed path selects by name.
+    """
+    if column_types is not None:
+        return [
+            c for c in df.columns
+            if column_types.get(c) in ("categorical", "boolean")
+        ]
+    return df.select_dtypes(include=["str", "object", "category", "bool"]).columns.tolist()
+
+
 class Tool(ABC):
     @property
     @abstractmethod

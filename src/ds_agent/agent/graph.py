@@ -147,6 +147,64 @@ def _generate_outlier_plots(
         plt.close(fig)
 
 
+def _generate_group_comparison_boxplots(
+    comparisons: list[dict],
+    df: pd.DataFrame,
+    charts_dir: Path,
+) -> None:
+    """One grouped boxplot per retained comparison (issue #31).
+
+    Redrawn from `state["df"]` rather than from the tool's own output, same
+    as the histogram/outlier-plot generators above — `group_comparison`'s
+    `run()` returns per-group summary stats only (ADR-0002), not raw values,
+    so the chart needs the DataFrame that never reaches the LLM.
+    """
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    for comp in comparisons:
+        numeric_col = comp["numeric"]
+        group_col = comp["group_by"]
+        if numeric_col not in df.columns or group_col not in df.columns:
+            continue
+
+        sub = df[[numeric_col, group_col]].dropna()
+        group_keys = sub[group_col].astype(str)
+
+        data, labels = [], []
+        for level_stats in comp["groups"]:
+            level = level_stats["level"]
+            values = sub.loc[group_keys == level, numeric_col]
+            if len(values) == 0:
+                continue
+            data.append(values.values)
+            labels.append(level)
+
+        if len(data) < 2:
+            continue
+
+        fig, ax = plt.subplots(figsize=(max(6, len(data) * 1.5), 4.5))
+        ax.boxplot(
+            data, tick_labels=labels, patch_artist=True,
+            boxprops=dict(facecolor="steelblue", alpha=0.6),
+            medianprops=dict(color="white", linewidth=2),
+        )
+        ax.set_title(f"{numeric_col} by {group_col}")
+        ax.set_xlabel(group_col)
+        ax.set_ylabel(numeric_col)
+        ax.text(
+            0.98, 0.97,
+            f"{comp['effect_size_label']}={comp['effect_size']:.2f} ({comp['effect_magnitude']})",
+            transform=ax.transAxes, ha="right", va="top", fontsize=8, color="gray",
+        )
+        fig.tight_layout()
+        fig.savefig(
+            charts_dir / chart_filename(f"{numeric_col}_by_{group_col}"), dpi=96
+        )
+        plt.close(fig)
+
+
 def _generate_correlation_heatmap(corr_data: dict, charts_dir: Path) -> None:
     import math
     import matplotlib
@@ -533,6 +591,7 @@ def build_graph(
             state["tool_results"].get("distribution_analysis")
             or state["tool_results"].get("outlier_detection")
             or state["tool_results"].get("correlation_analysis")
+            or state["tool_results"].get("group_comparison")
         )
         if needs_charts:
             charts_dir.mkdir(exist_ok=True)
@@ -548,6 +607,12 @@ def build_graph(
         corr_data = state["tool_results"].get("correlation_analysis")
         if corr_data and corr_data.get("columns"):
             _generate_correlation_heatmap(corr_data, charts_dir)
+
+        group_data = state["tool_results"].get("group_comparison")
+        if group_data and group_data.get("comparisons"):
+            _generate_group_comparison_boxplots(
+                group_data["comparisons"], state["df"], charts_dir
+            )
 
         (out / "report.md").write_text(state["report"], encoding="utf-8")
 

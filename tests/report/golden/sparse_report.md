@@ -15,12 +15,28 @@ _Not yet analyzed in this run._
 
 _Not yet analyzed in this run._
 
+## Categorical Profile
+
+_Not yet analyzed in this run._
+
+## Temporal Profile
+
+_Not yet analyzed in this run._
+
 ## Correlations
 
 _Not enough numeric columns for correlation analysis._
 
 
+## Group Comparisons
+
+_Not yet analyzed in this run._
+
 ## Feature Engineering Recommendations
 
 _No feature engineering suggestions generated for this dataset._
 
+
+## Model Readiness
+
+_Not yet analyzed in this run._
