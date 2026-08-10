@@ -4,7 +4,7 @@ import math
 
 import pandas as pd
 
-from .base import Tool
+from .base import Tool, select_categorical_columns, select_numeric_columns
 
 
 class FeatureSuggestionTool(Tool):
@@ -53,12 +53,13 @@ class FeatureSuggestionTool(Tool):
         skew_threshold: float = 1.5,
         high_cardinality_threshold: int = 10,
         correlation_threshold: float = 0.7,
+        column_types: dict[str, str] | None = None,
         **kwargs,
     ) -> dict:
         suggestions: list[dict] = []
 
         # --- Numeric columns: high skew → transform suggestions ---
-        numeric_cols = df.select_dtypes(include="number").columns.tolist()
+        numeric_cols = select_numeric_columns(df, None, column_types)
         for col_name in numeric_cols:
             series = df[col_name].dropna()
             if len(series) < 3:
@@ -85,7 +86,7 @@ class FeatureSuggestionTool(Tool):
                 })
 
         # --- Categorical columns: high cardinality → encoding strategy suggestions ---
-        cat_cols = df.select_dtypes(include=["str", "object", "category"]).columns.tolist()
+        cat_cols = select_categorical_columns(df, column_types)
         for col_name in cat_cols:
             unique_count = int(df[col_name].nunique())
             if unique_count > high_cardinality_threshold:

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import pandas as pd
 
-from .base import Tool
+from .base import Tool, select_numeric_columns
 
 
 def _describe_outliers(col: str, iqr_count: int, zscore_count: int, n: int) -> str:
@@ -43,7 +43,9 @@ class OutlierTool(Tool):
     def description(self) -> str:
         return (
             "Detect outliers in numeric columns using both IQR and z-score methods. "
-            "Returns aggregate statistics only — outlier counts, bounds, and indices (ADR-0002). "
+            "Returns aggregate statistics only — outlier counts and bounds per column "
+            "(ADR-0002). Row indices are computed for the report's charts but are not "
+            "returned to you. "
             "Both method counts are reported separately to surface any disagreements."
         )
 
@@ -55,7 +57,11 @@ class OutlierTool(Tool):
                 "columns": {
                     "type": "array",
                     "items": {"type": "string"},
-                    "description": "Numeric column names to analyze. If omitted, all numeric columns.",
+                    "description": (
+                        "Column names to analyze. If omitted, every column inferred as "
+                        "numeric. Identifiers, boolean flags, datetimes and categoricals "
+                        "are skipped even if requested."
+                    ),
                 },
                 "zscore_threshold": {
                     "type": "number",
@@ -70,15 +76,10 @@ class OutlierTool(Tool):
         df: pd.DataFrame,
         columns: list[str] | None = None,
         zscore_threshold: float = 3.0,
+        column_types: dict[str, str] | None = None,
         **kwargs,
     ) -> dict:
-        if columns is None:
-            numeric_cols = df.select_dtypes(include="number").columns.tolist()
-        else:
-            numeric_cols = [
-                c for c in columns
-                if c in df.columns and pd.api.types.is_numeric_dtype(df[c])
-            ]
+        numeric_cols = select_numeric_columns(df, columns, column_types)
 
         results = []
         for col_name in numeric_cols:
@@ -132,3 +133,29 @@ class OutlierTool(Tool):
             })
 
         return {"columns": results}
+
+    def to_llm_dict(self, output: dict) -> dict:
+        """Drop the row-index lists.
+
+        The indices exist so the deliver node can highlight flagged points on
+        the boxplot. They are the single largest term in this tool's payload
+        (2,239 integers on a 5,000-row fixture), the model reasons from the
+        counts and bounds instead, and keeping raw row pointers out of the
+        model's context and the trace log matches ADR-0002's stated intent.
+        """
+        return {
+            "columns": [
+                {
+                    **col,
+                    "iqr_method": {
+                        k: v for k, v in col["iqr_method"].items()
+                        if k != "outlier_indices"
+                    },
+                    "zscore_method": {
+                        k: v for k, v in col["zscore_method"].items()
+                        if k != "outlier_indices"
+                    },
+                }
+                for col in output.get("columns", [])
+            ]
+        }

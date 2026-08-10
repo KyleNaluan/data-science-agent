@@ -316,12 +316,36 @@ def build_graph(
             tool_args = block.get("input") or {}
             tool_id = block["id"]
 
+            # Inferred column types, carrying any correction uncertainty_check
+            # already applied. Downstream analyses route on these instead of
+            # re-deriving a column set from pandas dtypes, which is what gave
+            # identifiers histograms and 0/1 flags transform advice (issue #17).
+            # Derived from new_tool_results (seeded from state and updated as
+            # each block runs) so a schema_inference earlier in this same batch
+            # is visible to analysis tools later in the batch — parallel
+            # tool_use blocks are on by default. None until schema_inference
+            # has run at all, which keeps the fallback dtype behaviour.
+            schema = new_tool_results.get("schema_inference")
+            column_types = (
+                {col["name"]: col["inferred_type"] for col in schema.get("columns", [])}
+                if schema
+                else None
+            )
+
             tool = tool_map.get(tool_name)
             if tool is None:
-                output = {"error": f"Unknown tool: {tool_name}"}
+                output = llm_output = {"error": f"Unknown tool: {tool_name}"}
             else:
-                output = tool.run(state["df"], **tool_args)
+                call_args = dict(tool_args)
+                if column_types is not None:
+                    # setdefault so an explicit argument from the model wins;
+                    # tools that don't route on types absorb it via **kwargs.
+                    call_args.setdefault("column_types", column_types)
+                output = tool.run(state["df"], **call_args)
+                llm_output = tool.to_llm_dict(output)
 
+            # Full output stays in state for chart generation and rendering;
+            # only the projection reaches the model and the trace log.
             new_tool_results[tool_name] = output
 
             new_trace_entries.append({
@@ -329,7 +353,10 @@ def build_graph(
                 "reasoning": reasoning,
                 "tool_name": tool_name,
                 "tool_args": tool_args,
-                "tool_output": output,
+                # What the model actually saw — the projection, not the render
+                # payload. The full output is reproducible by re-running the
+                # tool, and this keeps row-index lists out of the trace file.
+                "tool_output": llm_output,
             })
 
             tool_result_messages.append({
@@ -338,7 +365,7 @@ def build_graph(
                     {
                         "type": "tool_result",
                         "tool_use_id": tool_id,
-                        "content": json.dumps(output, default=str),
+                        "content": json.dumps(llm_output, default=str),
                     }
                 ],
             })

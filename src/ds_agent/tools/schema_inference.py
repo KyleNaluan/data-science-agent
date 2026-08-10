@@ -62,6 +62,27 @@ def _is_integer_valued(series: pd.Series) -> bool:
         return False
 
 
+def _is_binary_flag(series: pd.Series) -> bool:
+    """True for a numeric column whose non-null values are exactly {0, 1}.
+
+    Stored as an int (or as a float once NaNs force the column to float64),
+    an indicator column is indistinguishable from a measurement by dtype
+    alone. Treating it as numeric is what produced skew, kurtosis, outlier
+    counts and log-transform advice for a boolean flag.
+
+    Both values must be present: an all-zero column is degenerate rather than
+    clearly an indicator, and {5, 10} is a real two-valued measurement.
+    """
+    non_null = series.dropna()
+    if len(non_null) == 0:
+        return False
+    try:
+        values = set(non_null.unique().tolist())
+    except (TypeError, AttributeError):
+        return False
+    return values == {0, 1}
+
+
 def _looks_like_datetime_strings(series: pd.Series) -> bool:
     sample = series.dropna().head(50).astype(str)
     if len(sample) == 0:
@@ -93,6 +114,8 @@ def _infer_column(
         return "datetime", False, None
 
     if kind in ("i", "u", "f"):
+        if _is_binary_flag(non_null):
+            return "boolean", False, None
         if unique_rate > 0.9 and unique_count > 50 and _is_integer_valued(non_null):
             return (
                 "identifier",
