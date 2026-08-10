@@ -8,6 +8,14 @@ An agentic system that runs end-to-end data science workflows over CSV inputs �
 A predefined Python function with structured arguments that the agent invokes during the Act phase of its reasoning loop to perform a concrete operation (e.g. compute a correlation matrix, detect outliers). The agent selects which tool to call and with what arguments; it does not generate or execute arbitrary code in V1. Tool outputs are restricted to column-level aggregates (schema, stats, value counts) — never row-level data that ties multiple fields together (see ADR-0002).
 _Avoid_: Action (that's the loop phase, not the unit of execution), code-gen, free-form code execution
 
+**Sweep**:
+The deterministic first phase of a run: the fixed tools execute in dependency order in plain Python, with no LLM involved. Produces the baseline report on its own, so a run with no model configured still yields every fixed section (see ADR-0003).
+_Avoid_: calling it the analysis loop — the sweep does not loop or decide anything
+
+**Investigation**:
+The second phase: the agent spends a bounded budget of follow-up tool calls on questions the sweep raised, stating a hypothesis before each call so the result is recorded as hypothesis → tool → evidence → verdict whichever way it lands. This is where the agent's judgement lives; the sweep is where its thoroughness lives.
+_Avoid_: using it for any single tool call — an investigation is the hypothesis and its answer, not the call
+
 **Uncertainty trigger**:
 A condition detected during EDA (e.g. missing-value rate above threshold, ambiguous column type, dataset too small for statistical conclusions) that requires either a human checkpoint or a flagged assumption before the agent proceeds.
 

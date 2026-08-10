@@ -2,6 +2,7 @@
 
 - ADR-0001: Agent calls predefined Tool functions only — never generates or executes code
 - ADR-0002: Tool output is aggregate-only (column stats, counts, schema) — no raw rows ever
+- ADR-0003 (adopted, implementation deferred to Phase 3): analysis runs as a deterministic sweep followed by a budgeted LLM investigation phase — not as one tool-calling loop
 - LLM client is always injected (never constructed inside the graph) — this is the test seam
 - Integration tests use FakeLLMClient only, no real API calls
 - Internal message format is Anthropic-style (tool_use / tool_result blocks)
