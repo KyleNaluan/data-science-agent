@@ -53,6 +53,15 @@ ds-agent data.csv --investigation-budget 3 # cap Phase B's follow-up tool calls 
 ds-agent data.csv --provider groq --narrator-provider anthropic  # cheap investigator, better narrator
 ```
 
+`--provider` also accepts `ollama`, a free local dev/test harness against a self-hosted [Ollama](https://ollama.com) server -- never auto-selected and not the production provider (which model drives production is a separate, still-open decision). It needs the optional `ollama` package and a reachable server:
+
+```bash
+pip install -e ".[ollama]"
+ds-agent data.csv --provider ollama   # reads OLLAMA_HOST, defaults to http://localhost:11434
+```
+
+The Anthropic provider (`llm/anthropic.py`) applies prompt caching to its investigation and narration calls -- see that module's docstring for which requests get cached and why.
+
 ### Running tests
 
 ```bash
@@ -76,7 +85,7 @@ See `docs/web-deployment.md` for provider wiring, the tailnet deployment shape, 
 ## What this demonstrates technically
 
 - A LangGraph state machine (`ingest -> sweep -> investigate -> report_assembly -> deliver`) separating a deterministic tool sweep from a bounded LLM investigation loop (ADR-0003), so the model's turn is scoped to deciding what's worth a follow-up rather than sequencing a fixed checklist.
-- An injectable LLM client boundary (`llm/base.py` Protocol) with real (Anthropic, Groq) and fake implementations, used as the primary test seam for deterministic integration tests, plus a per-role client map (`llm/roles.py`) so investigation and narrative synthesis can run on different models.
+- An injectable LLM client boundary (`llm/base.py` Protocol) with real (Anthropic, Groq, plus a local-Ollama dev/test harness) and fake implementations, used as the primary test seam for deterministic integration tests, plus a per-role client map (`llm/roles.py`) so investigation and narrative synthesis can run on different models.
 - A tool-calling architecture where the LLM only selects from and invokes predefined functions, never generates or executes code, with tool outputs held to a strict aggregate-only contract enforced by convention and documented in an ADR.
 - A generic, reusable uncertainty-handling mechanism (trigger to human checkpoint or flagged default) applied consistently across five different trigger types (ambiguous column type, high missing rate, tiny dataset, conflicting schema hints, ambiguous join key) instead of bespoke per-feature logic.
 - Chart generation with matplotlib (histograms, boxplots with outlier overlays, grouped boxplots comparing a numeric column across categories, correlation heatmaps) referenced via relative paths from a self-contained, portable report directory.
