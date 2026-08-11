@@ -53,6 +53,15 @@ ds-agent data.csv --investigation-budget 3 # cap Phase B's follow-up tool calls 
 ds-agent data.csv --provider groq --narrator-provider anthropic  # cheap investigator, better narrator
 ```
 
+`--provider` also accepts `ollama`, a free local dev/test harness against a self-hosted [Ollama](https://ollama.com) server -- never auto-selected and not the production provider (which model drives production is a separate, still-open decision). It needs the optional `ollama` package and a reachable server:
+
+```bash
+pip install -e ".[ollama]"
+ds-agent data.csv --provider ollama   # reads OLLAMA_HOST, defaults to http://localhost:11434
+```
+
+The Anthropic provider (`llm/anthropic.py`) applies prompt caching to its investigation and narration calls -- see that module's docstring for which requests get cached and why.
+
 ### Running tests
 
 ```bash

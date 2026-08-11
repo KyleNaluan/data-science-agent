@@ -86,6 +86,18 @@ sentence narrative for a non-technical stakeholder.
 # tool call and a verdict once its evidence comes back. It may only call the
 # tools the sweep already used (ADR-0001 is untouched -- fixed, predefined
 # tools; only *which question to ask next* is the model's decision now).
+#
+# This prompt is deliberately static -- no per-turn interpolation (issue F2:
+# Anthropic prompt caching). It used to embed the remaining call budget
+# inline (`{remaining}`), which meant the system prompt differed on every
+# turn of the loop below and could never be served from cache: with the very
+# thing prompt caching hashes on (the request prefix) changing every call,
+# every turn would pay the cache-write premium and never get a cache read.
+# The budget is now communicated per turn via `_append_budget_reminder`
+# instead, on the growing `messages` list, where cache_control (see
+# `llm/anthropic.py`) is expected to land anyway -- so the [tools + system]
+# prefix, and increasingly the conversation history itself, are byte-
+# identical call over call within a run and actually get served from cache.
 _INVESTIGATION_SYSTEM_PROMPT = """\
 You are a data science agent investigating the results of a completed, \
 deterministic exploratory-analysis sweep. The sweep's results are in the \
@@ -94,7 +106,7 @@ arguments of your own choosing, to follow up on something those results \
 raised.
 IMPORTANT: You must never request or reference individual rows of data.
 
-You have a budget of {remaining} follow-up tool call(s) remaining this run. \
+Each user turn tells you how many follow-up tool calls you have left. \
 Before each tool call, state in one sentence what you expect to find (a \
 hypothesis), then call exactly one tool. After a tool call's result comes \
 back, open your next reply with a one-word verdict marker — exactly one of \
@@ -109,6 +121,21 @@ your investigation findings for a non-technical stakeholder. Reference \
 specific column names and numeric values. Do not reference individual \
 data rows.
 """
+
+
+def _append_budget_reminder(messages: list[dict], remaining: int) -> None:
+    """Append this turn's remaining-budget reminder onto the last message.
+
+    Mutates `messages` in place. Handles both shapes the last message's
+    content can take: a bare string (the seed message) or a list of content
+    blocks (a tool_result turn) -- appending a plain text block either way.
+    """
+    reminder = f"[{remaining} follow-up tool call(s) remaining this run.]"
+    last = messages[-1]
+    if isinstance(last["content"], str):
+        last["content"] = f"{last['content']}\n\n{reminder}"
+    else:
+        last["content"] = [*last["content"], {"type": "text", "text": reminder}]
 
 
 def _col_summary(df: pd.DataFrame) -> str:
@@ -836,9 +863,10 @@ def build_graph(
 
         while True:
             remaining = _investigation_budget - calls_used
+            _append_budget_reminder(messages, remaining)
             try:
                 response = _investigator.complete(
-                    system=_INVESTIGATION_SYSTEM_PROMPT.format(remaining=remaining),
+                    system=_INVESTIGATION_SYSTEM_PROMPT,
                     messages=messages,
                     tools=tool_defs,
                 )

@@ -52,6 +52,11 @@ def _build_llm_client(provider: str | None) -> LLMClient:
       GROQ_API_KEY present  -> GroqClient
       ANTHROPIC_API_KEY present -> AnthropicClient
     Raises a clear error if neither key is set.
+
+    'ollama' is never auto-selected -- it is a free dev/test harness against
+    a local Ollama server (issue F1), not a production provider, so it only
+    activates when passed explicitly via --provider/--narrator-provider.
+    Which model drives production is a separate, still-open decision.
     """
     resolved = provider or (
         "groq" if os.environ.get("GROQ_API_KEY") else
@@ -65,10 +70,13 @@ def _build_llm_client(provider: str | None) -> LLMClient:
     elif resolved == "anthropic":
         from .llm.anthropic import AnthropicClient
         return AnthropicClient()
+    elif resolved == "ollama":
+        from .llm.ollama import OllamaClient
+        return OllamaClient()
     else:
         raise RuntimeError(
             "No LLM provider configured. Set GROQ_API_KEY or ANTHROPIC_API_KEY in your .env file, "
-            "or pass --provider explicitly."
+            "or pass --provider explicitly (use --provider ollama for the local dev/test harness)."
         )
 
 
@@ -177,7 +185,11 @@ def analyze(
     provider: Optional[str] = typer.Option(
         None,
         "--provider", "-p",
-        help="LLM provider: 'anthropic' or 'groq'. Auto-detected from .env if omitted.",
+        help=(
+            "LLM provider: 'anthropic', 'groq', or 'ollama' (local dev/test harness only, "
+            "requires a reachable Ollama server -- never auto-selected). Auto-detected "
+            "between 'anthropic' and 'groq' from .env if omitted."
+        ),
     ),
     narrator_provider: Optional[str] = typer.Option(
         None,
