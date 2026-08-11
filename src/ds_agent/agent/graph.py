@@ -875,7 +875,7 @@ def build_graph(
                 # not fail the run. Investigations already completed stand.
                 break
 
-            messages.append(response)
+            messages.append({"role": response["role"], "content": response["content"]})
             text = _extract_reasoning_text(response)
             tool_use_blocks = _extract_tool_use_blocks(response)
 
